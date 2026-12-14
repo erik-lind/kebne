@@ -9,6 +9,7 @@
 //! Writes the weights as Rust source for src/tuned.rs.
 
 use kebne::board::{Board, STARTPOS};
+use kebne::search::Searcher;
 use kebne::eval::{self, Acc, N_PARAMS, PHASE_MAX};
 use std::fs;
 use std::io::Write;
@@ -49,6 +50,9 @@ struct Data {
 
 fn parse_games(text: &str, train: &mut Data, valid: &mut Data, skip_plies: usize) -> (usize, usize) {
     let mut trace = Trace { c: vec![0; N_PARAMS], seen: vec![false; N_PARAMS], touched: Vec::new() };
+    let mut searcher = Searcher::new(1, std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)));
+    searcher.silent = true;
+    let quiet_check = std::env::var("KEBNE_NO_QFILTER").is_err();
     let (mut games, mut bad) = (0, 0);
     for game in text.split("\n[Event ").filter(|g| !g.trim().is_empty()) {
         let mut result = None;
@@ -94,7 +98,12 @@ fn parse_games(text: &str, train: &mut Data, valid: &mut Data, skip_plies: usize
                 bad += 1;
                 break;
             };
-            if ply >= skip_plies && !b.in_check() && !m.is_capture() && !m.is_promo() {
+            let quiet = ply >= skip_plies
+                && !b.in_check()
+                && !m.is_capture()
+                && !m.is_promo()
+                && (!quiet_check || searcher.quiescence(&mut b) == eval::evaluate(&b));
+            if quiet {
                 for &i in &trace.touched {
                     trace.c[i] = 0;
                     trace.seen[i] = false;

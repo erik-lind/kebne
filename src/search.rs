@@ -474,6 +474,15 @@ impl Searcher {
         best
     }
 
+    /// Quiescence score of a position (for the tuner's quietness filter).
+    pub fn quiescence(&mut self, b: &mut Board) -> i32 {
+        self.stopped = false;
+        self.completed_depth = 1;
+        self.node_limit = u64::MAX;
+        self.hard = Duration::MAX;
+        self.qsearch(b, -INF, INF, 0)
+    }
+
     fn qsearch(&mut self, b: &mut Board, mut alpha: i32, beta: i32, ply: usize) -> i32 {
         self.pv_len[ply] = 0;
         if self.nodes & 2047 == 0 {
