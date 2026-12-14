@@ -149,13 +149,13 @@
     ],
     "stats": {
         "sfA vs sfB": {
-            "wins": 64,
-            "losses": 64,
-            "draws": 72,
+            "wins": 119,
+            "losses": 119,
+            "draws": 122,
             "penta_WW": 0,
             "penta_WD": 0,
-            "penta_WL": 64,
-            "penta_DD": 36,
+            "penta_WL": 119,
+            "penta_DD": 61,
             "penta_LD": 0,
             "penta_LL": 0
         }

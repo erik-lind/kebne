@@ -43,7 +43,7 @@ struct Data {
     feats: Vec<(u16, i16)>,
 }
 
-fn parse_games(text: &str, data: &mut Data, skip_plies: usize) -> (usize, usize) {
+fn parse_games(text: &str, train: &mut Data, valid: &mut Data, skip_plies: usize) -> (usize, usize) {
     let mut trace = Trace { c: vec![0; N_PARAMS], touched: Vec::new() };
     let (mut games, mut bad) = (0, 0);
     for game in text.split("\n[Event ").filter(|g| !g.trim().is_empty()) {
@@ -80,6 +80,7 @@ fn parse_games(text: &str, data: &mut Data, skip_plies: usize) -> (usize, usize)
         }
         let Ok(mut b) = Board::from_fen(&fen) else { bad += 1; continue };
         games += 1;
+        let data: &mut Data = if games % 10 == 0 { &mut *valid } else { &mut *train };
         for (ply, tok) in clean
             .split_whitespace()
             .filter(|t| !t.ends_with('.') && !["1-0", "0-1", "1/2-1/2", "*"].contains(t))
@@ -216,17 +217,28 @@ fn main() {
     let epochs: usize = args[2].parse().unwrap();
     let t0 = Instant::now();
     let mut d = Data { pos: Vec::new(), feats: Vec::new() };
+    let mut val = Data { pos: Vec::new(), feats: Vec::new() };
     for f in &args[3..] {
         let text = fs::read_to_string(f).expect("read pgn");
-        let (g, bad) = parse_games(&text, &mut d, 16);
-        eprintln!("{f}: {g} games, {bad} problems, {} positions so far", d.pos.len());
+        let (g, bad) = parse_games(&text, &mut d, &mut val, 16);
+        eprintln!("{f}: {g} games, {bad} problems, {} + {} positions so far", d.pos.len(), val.pos.len());
     }
-    eprintln!("loaded {} positions, {} features, in {:.1}s", d.pos.len(), d.feats.len(), t0.elapsed().as_secs_f64());
+    eprintln!(
+        "loaded {} training + {} validation positions, {} features, in {:.1}s",
+        d.pos.len(),
+        val.pos.len(),
+        d.feats.len(),
+        t0.elapsed().as_secs_f64()
+    );
 
     let mut w: Vec<[f64; 2]> = eval::weights().iter().map(|x| [x[0] as f64, x[1] as f64]).collect();
     let k = best_k(&d, &w);
     let start_loss = loss(&d, &w, k);
-    eprintln!("K = {k:.5}, start loss {start_loss:.6}");
+    let start_val = loss(&val, &w, k);
+    eprintln!("K = {k:.5}, start loss {start_loss:.6}, validation {start_val:.6}");
+    let mut best_w = w.clone();
+    let mut best_val = start_val;
+    let mut best_ep = 0;
 
     // Adam
     let (lr, b1, b2, eps) = (1.0f64, 0.9f64, 0.999f64, 1e-8f64);
@@ -243,15 +255,31 @@ fn main() {
                 w[i][j] -= lr * mh / (vh.sqrt() + eps);
             }
         }
-        if ep % 100 == 0 || ep == epochs {
-            eprintln!("epoch {ep}: loss {:.6} ({:.0}s)", loss(&d, &w, k), t0.elapsed().as_secs_f64());
+        if ep % 50 == 0 || ep == epochs {
+            let vl = loss(&val, &w, k);
+            if vl < best_val {
+                best_val = vl;
+                best_w = w.clone();
+                best_ep = ep;
+            }
+            if ep % 100 == 0 || ep == epochs {
+                eprintln!(
+                    "epoch {ep}: loss {:.6} validation {vl:.6} ({:.0}s)",
+                    loss(&d, &w, k),
+                    t0.elapsed().as_secs_f64()
+                );
+            }
         }
     }
-    let end_loss = loss(&d, &w, k);
+    let end_loss = loss(&d, &best_w, k);
+    eprintln!("best validation {best_val:.6} at epoch {best_ep}");
     write_weights(
         out,
-        &w,
-        &format!("{} positions, K {k:.5}, loss {start_loss:.6} -> {end_loss:.6}, {epochs} epochs", d.pos.len()),
+        &best_w,
+        &format!(
+            "{} positions, K {k:.5}, loss {start_loss:.6} -> {end_loss:.6}, validation {start_val:.6} -> {best_val:.6} (epoch {best_ep} of {epochs})",
+            d.pos.len()
+        ),
     );
     eprintln!("wrote {out}");
 }
