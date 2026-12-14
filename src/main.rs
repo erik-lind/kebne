@@ -22,6 +22,7 @@ const BENCH: [&str; 8] = [
 ];
 
 fn main() {
+    kebne::init();
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(|s| s.as_str()) {
         Some("perft") => {
@@ -31,6 +32,10 @@ fn main() {
             let n = perft(&mut b, depth);
             let s = t.elapsed().as_secs_f64();
             println!("perft {depth}: {n} nodes in {s:.2}s ({:.1} Mnps)", n as f64 / s / 1e6);
+            return;
+        }
+        Some("magics") => {
+            kebne::attacks::dump_magics();
             return;
         }
         Some("bench") => {

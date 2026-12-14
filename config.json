@@ -157,14 +157,14 @@
     ],
     "stats": {
         "kebne-v0.1 vs sf2400": {
-            "wins": 15,
-            "losses": 4,
-            "draws": 1,
-            "penta_WW": 5,
-            "penta_WD": 1,
-            "penta_WL": 4,
+            "wins": 48,
+            "losses": 9,
+            "draws": 3,
+            "penta_WW": 19,
+            "penta_WD": 2,
+            "penta_WL": 8,
             "penta_DD": 0,
-            "penta_LD": 0,
+            "penta_LD": 1,
             "penta_LL": 0
         }
     }

@@ -100,6 +100,7 @@ pub struct Searcher {
     pv_len: [usize; MAX_PLY],
     lmr: Box<[[i32; 64]; 64]>,
     sel_depth: usize,
+    completed_depth: i32,
 }
 
 impl Searcher {
@@ -126,6 +127,7 @@ impl Searcher {
             pv_len: [0; MAX_PLY],
             lmr,
             sel_depth: 0,
+            completed_depth: 0,
         }
     }
 
@@ -169,7 +171,11 @@ impl Searcher {
 
     #[inline]
     fn check_stop(&mut self) {
-        if self.stop.load(Ordering::Relaxed) || self.nodes >= self.node_limit || self.start.elapsed() >= self.hard {
+        if self.stop.load(Ordering::Relaxed) {
+            self.stopped = true;
+        }
+        // limits apply only once depth 1 is done, so we always have a searched move
+        if self.completed_depth >= 1 && (self.nodes >= self.node_limit || self.start.elapsed() >= self.hard) {
             self.stopped = true;
         }
     }
@@ -179,6 +185,7 @@ impl Searcher {
         self.start = Instant::now();
         self.nodes = 0;
         self.stopped = false;
+        self.completed_depth = 0;
         self.set_time(b, l);
         b.clear_history();
         for k in self.killers.iter_mut() {
@@ -224,15 +231,18 @@ impl Searcher {
                 best = self.pv[0][0];
                 best_score = score;
             }
+            self.completed_depth = depth;
             if !self.silent {
                 self.report(depth, score);
             }
             if self.stopped || self.start.elapsed() >= self.soft.mul_f32(0.6) {
                 break;
             }
-            if score.abs() > MATE_BOUND && depth > 8 && l.depth.is_none() && !l.infinite {
-                // found a mate; deeper search will not change the move much
-                if self.start.elapsed() >= self.soft / 8 {
+            if score.abs() > MATE_BOUND && l.depth.is_none() && !l.infinite {
+                // iterative deepening finds the shortest mate first; a few plies past
+                // its length there is nothing more to learn
+                let mate_plies = MATE - score.abs();
+                if depth > mate_plies + 4 {
                     break;
                 }
             }

@@ -4,3 +4,12 @@ pub mod board;
 pub mod eval;
 pub mod search;
 pub mod tuned;
+
+/// Build all lazily initialised tables now, so the first search is not charged for it.
+pub fn init() {
+    attacks::tables();
+    board::zobrist();
+    eval::weights();
+    let b = board::Board::startpos();
+    eval::evaluate(&b);
+}
