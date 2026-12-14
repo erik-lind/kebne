@@ -286,9 +286,10 @@ fn main() {
     let threads: usize = a.get(5).map_or(7, |s| s.parse().unwrap());
 
     let t0 = Instant::now();
-    let text = fs::read_to_string(&a[1]).expect("read data");
-    let mut data: Vec<Pos> = text.lines().filter_map(parse_line).collect();
-    drop(text);
+    // stream the file: holding all the text and the parsed positions at once would
+    // need ~2x the memory for tens of millions of positions
+    let reader = std::io::BufReader::with_capacity(1 << 20, fs::File::open(&a[1]).expect("open data"));
+    let mut data: Vec<Pos> = std::io::BufRead::lines(reader).map_while(Result::ok).filter_map(|l| parse_line(&l)).collect();
     // the file is written game by game, so a contiguous tail is (nearly) a split by game
     let n_val = data.len() / 20;
     let val = data.split_off(data.len() - n_val);
@@ -370,5 +371,9 @@ fn main() {
             net.save(&a[2]);
         }
     }
-    eprintln!("best validation {best_val:.6}, saved {}", a[2]);
+    if best_val < f32::MAX {
+        eprintln!("best validation {best_val:.6}, saved {}", a[2]);
+    } else {
+        eprintln!("no epochs run, nothing saved");
+    }
 }
