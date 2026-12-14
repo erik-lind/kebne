@@ -1,12 +1,8 @@
 //! Kebne: a UCI chess engine by Erik Lind. Named after Kebnekaise.
 
-mod attacks;
-mod board;
-mod eval;
-mod search;
-
-use board::{perft, Board, STARTPOS};
-use search::{Limits, Searcher};
+use kebne::board::{self, perft, Board, STARTPOS};
+use kebne::eval;
+use kebne::search::{self, Limits, Searcher};
 use std::io::{self, BufRead, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};

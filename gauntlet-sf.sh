@@ -2,7 +2,7 @@
 # Kebne vs Stockfish at a limited Elo. Usage: gauntlet-sf.sh ENGINE_BIN ELO GAMES [TC]
 BIN=$1; ELO=$2; GAMES=${3:-40}; TC=${4:-10+0.1}
 cd "$(dirname "$0")"
-fastchess -engine cmd="$BIN" name="$(basename "$BIN")" \
+$HOME/bin/fastchess -engine cmd="$BIN" name="$(basename "$BIN")" \
   -engine cmd=/usr/games/stockfish name=sf$ELO option.UCI_LimitStrength=true option.UCI_Elo=$ELO \
   -each tc=$TC option.Hash=32 option.Threads=1 \
   -openings file=books/8moves_v3.pgn format=pgn order=random \

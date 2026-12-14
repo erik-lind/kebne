@@ -44,7 +44,9 @@ impl Acc for Scorer<'_> {
 static WEIGHTS: OnceLock<Vec<[i32; 2]>> = OnceLock::new();
 
 pub fn weights() -> &'static [[i32; 2]] {
-    WEIGHTS.get_or_init(default_weights)
+    WEIGHTS.get_or_init(|| {
+        if crate::tuned::TUNED.len() == N_PARAMS { crate::tuned::TUNED.to_vec() } else { default_weights() }
+    })
 }
 
 /// Hand-set starting values (to be tuned).
