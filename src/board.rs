@@ -640,6 +640,61 @@ impl Board {
         out
     }
 
+    /// Static exchange evaluation: does move `m` win at least `threshold` centipawns
+    /// once all captures on its target square are played out (least valuable first)?
+    pub fn see_ge(&self, m: Move, threshold: i32) -> bool {
+        const V: [i32; 6] = [100, 320, 330, 500, 950, 20_000];
+        if m.is_promo() || m.flags() == EP || m.flags() == KCASTLE || m.flags() == QCASTLE {
+            return threshold <= 0;
+        }
+        let (from, to) = (m.from(), m.to());
+        let captured = self.mailbox[to];
+        let mut swap = if captured == EMPTY { 0 } else { V[captured as usize % 6] } - threshold;
+        if swap < 0 {
+            return false;
+        }
+        swap = V[self.mailbox[from] as usize % 6] - swap;
+        if swap <= 0 {
+            return true;
+        }
+        let mut occ = self.occ() ^ (1u64 << from) ^ (1u64 << to);
+        let mut stm = self.side;
+        let mut att = self.attackers(to, occ);
+        let diag = self.pieces[BISHOP] | self.pieces[QUEEN];
+        let straight = self.pieces[ROOK] | self.pieces[QUEEN];
+        let mut res = 1;
+        loop {
+            stm ^= 1;
+            att &= occ;
+            let mine = att & self.colors[stm];
+            if mine == 0 {
+                break;
+            }
+            res ^= 1;
+            let mut pt = PAWN;
+            while pt < KING && mine & self.pieces[pt] == 0 {
+                pt += 1;
+            }
+            if pt == KING {
+                // the king may capture only if the other side has no attackers left
+                return if att & self.colors[stm ^ 1] != 0 { res ^ 1 != 0 } else { res != 0 };
+            }
+            swap = V[pt] - swap;
+            if swap < res {
+                break;
+            }
+            let bb = mine & self.pieces[pt];
+            occ ^= bb & bb.wrapping_neg();
+            if pt == PAWN || pt == BISHOP || pt == QUEEN {
+                att |= attacks::bishop(to, occ) & diag;
+            }
+            if pt == ROOK || pt == QUEEN {
+                att |= attacks::rook(to, occ) & straight;
+            }
+        }
+        res != 0
+    }
+
     pub fn parse_uci_move(&mut self, s: &str) -> Option<Move> {
         self.legal_moves().into_iter().find(|m| m.uci() == s)
     }
@@ -693,6 +748,26 @@ mod tests {
         check("r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10", &[46, 2079, 89890, 3894594]);
         // reference values from Stockfish 17 "go perft"
         check("r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/3P1N2/PPP1NPPP/R4RK1 w - - 0 10", &[41, 1851, 71714, 3114633]);
+    }
+
+    #[test]
+    fn see() {
+        let cases = [
+            // fen, move, threshold, expected
+            ("1k1r4/1pp4p/p7/4p3/8/P5P1/1PP4P/2K1R3 w - - 0 1", "e1e5", 0, true), // R takes free pawn
+            ("1k1r3q/1ppn3p/p4b2/4p3/8/P2N2P1/1PP1R1BP/2K1Q3 w - - 0 1", "d3e5", 0, false), // N for P, recaptured
+            ("4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1", "e4d5", 0, true),
+            ("4k3/8/2p5/3p4/4P3/8/8/4K3 w - - 0 1", "e4d5", 0, true), // PxP, PxP: even
+            ("4k3/8/2p5/3p4/4P3/8/8/4K3 w - - 0 1", "e4d5", 1, false),
+            ("4k3/3q4/8/3r4/8/8/3Q4/3RK3 w - - 0 1", "d2d5", 0, true), // QxR, QxQ, RxQ: +500
+            ("4k3/3q4/8/3r4/8/8/3Q4/4K3 w - - 0 1", "d2d5", 0, false), // QxR, QxQ: -450
+            ("4k3/3q4/8/3r4/8/8/3R4/3QK3 w - - 0 1", "d2d5", 0, true), // RxR first, queen behind
+        ];
+        for (fen, mv, thr, exp) in cases {
+            let mut b = Board::from_fen(fen).unwrap();
+            let m = b.parse_uci_move(mv).unwrap();
+            assert_eq!(b.see_ge(m, thr), exp, "{fen} {mv} {thr}");
+        }
     }
 
     #[test]

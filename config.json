@@ -157,12 +157,12 @@
     ],
     "stats": {
         "kebne-v0.1 vs sf2000": {
-            "wins": 19,
-            "losses": 1,
+            "wins": 56,
+            "losses": 4,
             "draws": 0,
-            "penta_WW": 9,
+            "penta_WW": 26,
             "penta_WD": 0,
-            "penta_WL": 1,
+            "penta_WL": 4,
             "penta_DD": 0,
             "penta_LD": 0,
             "penta_LL": 0

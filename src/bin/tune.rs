@@ -61,7 +61,7 @@ fn parse_games(text: &str, data: &mut Data, skip_plies: usize) -> (usize, usize)
                 };
             } else if l.starts_with("[FEN ") {
                 fen = l.trim_start_matches("[FEN \"").trim_end_matches("\"]").to_string();
-            } else if !l.starts_with('[') && !l.starts_with("Event") {
+            } else if !l.starts_with('[') && !l.ends_with(']') {
                 moves_text.push_str(l);
                 moves_text.push(' ');
             }
