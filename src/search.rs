@@ -253,7 +253,10 @@ impl Searcher {
             let score_factor = 1.0 + drop as f32 / 200.0; // up to 1.5x after a 100 cp drop
             prev_best = best;
             prev_score = best_score;
-            if self.stopped || self.start.elapsed() >= self.soft.mul_f32(0.6 * stab_factor * score_factor) {
+            // compare in f64: soft is Duration::MAX without a time limit, and scaling that
+            // Duration by more than 1 panics
+            let limit = self.soft.as_secs_f64() * 0.6 * stab_factor as f64 * score_factor as f64;
+            if self.stopped || self.start.elapsed().as_secs_f64() >= limit {
                 break;
             }
             if score.abs() > MATE_BOUND && l.depth.is_none() && !l.infinite {
