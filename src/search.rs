@@ -96,6 +96,8 @@ pub struct Searcher {
     node_limit: u64,
     killers: [[Move; 2]; MAX_PLY],
     history: Box<[[i32; 64]; 12]>,
+    /// Static eval at each ply of the current line (-INF when in check).
+    evals: [i32; MAX_PLY],
     pv: Box<[[Move; MAX_PLY]; MAX_PLY]>,
     pv_len: [usize; MAX_PLY],
     lmr: Box<[[i32; 64]; 64]>,
@@ -123,6 +125,7 @@ impl Searcher {
             node_limit: u64::MAX,
             killers: [[Move::NONE; 2]; MAX_PLY],
             history: Box::new([[0; 64]; 12]),
+            evals: [-INF; MAX_PLY],
             pv: Box::new([[Move::NONE; MAX_PLY]; MAX_PLY]),
             pv_len: [0; MAX_PLY],
             lmr,
@@ -356,9 +359,12 @@ impl Searcher {
         }
 
         let static_eval = if in_check { -INF } else { evaluate(b) };
+        self.evals[ply] = static_eval;
+        // improving: our position got better since our last move (2 plies ago)
+        let improving = !in_check && ply >= 2 && (self.evals[ply - 2] == -INF || static_eval > self.evals[ply - 2]);
         if !pv_node && !in_check && beta.abs() < MATE_BOUND {
             // reverse futility pruning
-            if depth <= 6 && static_eval - 80 * depth >= beta {
+            if depth <= 6 && static_eval - 80 * (depth - improving as i32) >= beta {
                 return static_eval;
             }
             // null move pruning
@@ -394,9 +400,15 @@ impl Searcher {
         for i in 0..list.len {
             let m = Self::pick(&mut list, &mut scores, i);
             let quiet = !m.is_capture() && !m.is_promo();
-            // late move pruning: at low depth, skip late quiet moves
-            if !pv_node && !in_check && quiet && best > -MATE_BOUND && depth <= 3 && legal as i32 >= 4 + 3 * depth * depth {
-                continue;
+            if !pv_node && !in_check && quiet && best > -MATE_BOUND {
+                // late move pruning: at low depth, skip late quiet moves
+                if depth <= 3 && legal as i32 >= (4 + 3 * depth * depth) / (2 - improving as i32) {
+                    continue;
+                }
+                // futility pruning: a quiet move can't lift a hopeless static eval above alpha
+                if depth <= 6 && legal >= 1 && static_eval + 100 + 90 * depth <= alpha {
+                    continue;
+                }
             }
             let piece = b.mailbox[m.from()] as usize;
             if !b.make(m) {
@@ -414,6 +426,9 @@ impl Searcher {
                     r = self.lmr[(depth as usize).min(63)][legal.min(63)];
                     if pv_node {
                         r -= 1;
+                    }
+                    if !improving {
+                        r += 1;
                     }
                     if m == self.killers[ply][0] || m == self.killers[ply][1] {
                         r -= 1;
