@@ -1,15 +1,15 @@
 {
     "resign": {
-        "move_count": 1,
-        "score": 0,
+        "move_count": 4,
+        "score": 1000,
         "twosided": false,
-        "enabled": false
+        "enabled": true
     },
     "draw": {
-        "move_number": 0,
-        "move_count": 1,
-        "score": 0,
-        "enabled": false
+        "move_number": 40,
+        "move_count": 8,
+        "score": 8,
+        "enabled": true
     },
     "maxmoves": {
         "move_count": 1,
@@ -22,8 +22,8 @@
         "enabled": false
     },
     "opening": {
-        "file": "books/8moves_v3.pgn",
-        "format": 1,
+        "file": "books/UHO_Lichess_4852_v1.epd",
+        "format": 0,
         "order": 0,
         "plies": -1,
         "start": 1
@@ -32,8 +32,8 @@
         "additional_lines_rgx": [],
         "event_name": "Fastchess Tournament",
         "site": "?",
-        "file": "matches/kebne-v0.1-sf2400.pgn",
-        "notation": 0,
+        "file": "data/sf-n6000-uho-1797259685.pgn",
+        "notation": 2,
         "append_file": true,
         "track_nodes": false,
         "track_seldepth": false,
@@ -60,7 +60,7 @@
     },
     "config_name": "config.json",
     "output": 0,
-    "seed": 10941781452482420704,
+    "seed": 13768890970793148268,
     "variant": 0,
     "type": 0,
     "gauntlet_seeds": 1,
@@ -69,10 +69,10 @@
     "wait": 0,
     "autosaveinterval": 20,
     "games": 2,
-    "rounds": 30,
-    "concurrency": 6,
+    "rounds": 8000,
+    "concurrency": 7,
     "force_concurrency": false,
-    "recover": true,
+    "recover": false,
     "noswap": false,
     "reverse": false,
     "report_penta": true,
@@ -89,52 +89,15 @@
     },
     "engines": [
         {
-            "name": "kebne-v0.1",
-            "dir": "",
-            "cmd": "/home/erik/projects/kebne/kebne-v0.1",
-            "args": "",
-            "restart": false,
-            "options": [
-                [
-                    "Hash",
-                    "32"
-                ],
-                [
-                    "Threads",
-                    "1"
-                ]
-            ],
-            "limit": {
-                "tc": {
-                    "increment": 100,
-                    "fixed_time": 0,
-                    "time": 10000,
-                    "moves": 0,
-                    "timemargin": 0
-                },
-                "nodes": 0,
-                "plies": 0
-            },
-            "variant": 0
-        },
-        {
-            "name": "sf2400",
+            "name": "sfA",
             "dir": "",
             "cmd": "/usr/games/stockfish",
             "args": "",
             "restart": false,
             "options": [
                 [
-                    "UCI_LimitStrength",
-                    "true"
-                ],
-                [
-                    "UCI_Elo",
-                    "2400"
-                ],
-                [
                     "Hash",
-                    "32"
+                    "16"
                 ],
                 [
                     "Threads",
@@ -143,28 +106,57 @@
             ],
             "limit": {
                 "tc": {
-                    "increment": 100,
+                    "increment": 0,
                     "fixed_time": 0,
-                    "time": 10000,
+                    "time": 0,
                     "moves": 0,
                     "timemargin": 0
                 },
-                "nodes": 0,
+                "nodes": 6000,
+                "plies": 0
+            },
+            "variant": 0
+        },
+        {
+            "name": "sfB",
+            "dir": "",
+            "cmd": "/usr/games/stockfish",
+            "args": "",
+            "restart": false,
+            "options": [
+                [
+                    "Hash",
+                    "16"
+                ],
+                [
+                    "Threads",
+                    "1"
+                ]
+            ],
+            "limit": {
+                "tc": {
+                    "increment": 0,
+                    "fixed_time": 0,
+                    "time": 0,
+                    "moves": 0,
+                    "timemargin": 0
+                },
+                "nodes": 6000,
                 "plies": 0
             },
             "variant": 0
         }
     ],
     "stats": {
-        "kebne-v0.1 vs sf2400": {
-            "wins": 48,
-            "losses": 9,
-            "draws": 3,
-            "penta_WW": 19,
-            "penta_WD": 2,
-            "penta_WL": 8,
-            "penta_DD": 0,
-            "penta_LD": 1,
+        "sfA vs sfB": {
+            "wins": 64,
+            "losses": 64,
+            "draws": 72,
+            "penta_WW": 0,
+            "penta_WD": 0,
+            "penta_WL": 64,
+            "penta_DD": 36,
+            "penta_LD": 0,
             "penta_LL": 0
         }
     }

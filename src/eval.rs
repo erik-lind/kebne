@@ -10,15 +10,22 @@ use std::sync::OnceLock;
 
 pub const MAT: usize = 0; // 6 (king unused)
 pub const PST: usize = MAT + 6; // 6 * 64, white's view (black mirrored)
-pub const MOB: usize = PST + 6 * 64; // 4: knight, bishop, rook, queen (per safe square)
-pub const BISHOP_PAIR: usize = MOB + 4;
+/// Mobility tables, indexed by the number of safe squares a piece attacks.
+pub const MOB_LEN: [usize; 4] = [9, 14, 15, 28]; // knight, bishop, rook, queen
+pub const MOB: [usize; 4] = [PST + 384, PST + 384 + 9, PST + 384 + 23, PST + 384 + 38];
+pub const BISHOP_PAIR: usize = PST + 384 + 66;
 pub const PASSED: usize = BISHOP_PAIR + 1; // 8, by relative rank
 pub const DOUBLED: usize = PASSED + 8;
 pub const ISOLATED: usize = DOUBLED + 1;
 pub const ROOK_OPEN: usize = ISOLATED + 1;
 pub const ROOK_SEMI: usize = ROOK_OPEN + 1;
 pub const KING_SHIELD: usize = ROOK_SEMI + 1;
-pub const N_PARAMS: usize = KING_SHIELD + 1;
+pub const KING_ATT: usize = KING_SHIELD + 1; // 4: squares of the enemy king zone attacked, per piece type
+pub const TEMPO: usize = KING_ATT + 4;
+pub const SUPPORTED: usize = TEMPO + 1; // pawn defended by a pawn
+pub const PHALANX: usize = SUPPORTED + 1; // pawn with a pawn beside it
+pub const PAWN_THREAT: usize = PHALANX + 1; // piece attacked by an enemy pawn
+pub const N_PARAMS: usize = PAWN_THREAT + 1;
 
 pub const PHASE_INC: [i32; 6] = [0, 1, 1, 2, 4, 0];
 pub const PHASE_MAX: i32 = 24;
@@ -73,10 +80,14 @@ pub fn default_weights() -> Vec<[i32; 2]> {
         };
         w[PST + KING * 64 + sq] = [king_mg, 30 - 10 * cd];
     }
-    w[MOB] = [4, 4];
-    w[MOB + 1] = [5, 5];
-    w[MOB + 2] = [2, 4];
-    w[MOB + 3] = [1, 2];
+    let per_sq = [[4, 4], [5, 5], [2, 4], [1, 2]];
+    let typical = [4, 6, 7, 13];
+    for p in 0..4 {
+        for n in 0..MOB_LEN[p] {
+            let d = n as i32 - typical[p];
+            w[MOB[p] + n] = [per_sq[p][0] * d, per_sq[p][1] * d];
+        }
+    }
     w[BISHOP_PAIR] = [30, 50];
     let pmg = [0, 5, 5, 10, 20, 35, 60, 0];
     let peg = [0, 10, 15, 25, 45, 75, 120, 0];
@@ -88,6 +99,14 @@ pub fn default_weights() -> Vec<[i32; 2]> {
     w[ROOK_OPEN] = [25, 10];
     w[ROOK_SEMI] = [12, 8];
     w[KING_SHIELD] = [12, 0];
+    w[KING_ATT] = [8, 1];
+    w[KING_ATT + 1] = [6, 1];
+    w[KING_ATT + 2] = [8, 1];
+    w[KING_ATT + 3] = [10, 2];
+    w[TEMPO] = [15, 5];
+    w[SUPPORTED] = [8, 6];
+    w[PHALANX] = [5, 4];
+    w[PAWN_THREAT] = [-30, -20];
     w
 }
 
@@ -158,7 +177,10 @@ pub fn evaluate_with<A: Acc>(b: &Board, acc: &mut A) {
         let own = b.colors[color];
         let own_pawns = b.bb(color, PAWN);
         let enemy_pawns = b.bb(color ^ 1, PAWN);
-        let unsafe_sq = pawn_attacks(color ^ 1, enemy_pawns) | own;
+        let enemy_pawn_att = pawn_attacks(color ^ 1, enemy_pawns);
+        let unsafe_sq = enemy_pawn_att | own;
+        let eksq = b.king_sq(color ^ 1);
+        let king_zone = attacks::king(eksq) | (1u64 << eksq);
         for pt in PAWN..=KING {
             let mut bb = b.bb(color, pt);
             while bb != 0 {
@@ -185,7 +207,8 @@ pub fn evaluate_with<A: Acc>(b: &Board, acc: &mut A) {
                             ROOK => attacks::rook(sq, occ),
                             _ => attacks::queen(sq, occ),
                         };
-                        acc.add(MOB + pt - 1, sign * (att & !unsafe_sq).count_ones() as i32);
+                        acc.add(MOB[pt - 1] + (att & !unsafe_sq).count_ones() as usize, sign);
+                        acc.add(KING_ATT + pt - 1, sign * (att & king_zone).count_ones() as i32);
                         if pt == ROOK && m.file[f] & own_pawns == 0 {
                             acc.add(if m.file[f] & enemy_pawns == 0 { ROOK_OPEN } else { ROOK_SEMI }, sign);
                         }
@@ -205,7 +228,13 @@ pub fn evaluate_with<A: Acc>(b: &Board, acc: &mut A) {
         if b.bb(color, BISHOP).count_ones() >= 2 {
             acc.add(BISHOP_PAIR, sign);
         }
+        acc.add(SUPPORTED, sign * (own_pawns & pawn_attacks(color, own_pawns)).count_ones() as i32);
+        let beside = ((own_pawns << 1) & !FILE_A) | ((own_pawns >> 1) & !FILE_H);
+        acc.add(PHALANX, sign * (own_pawns & beside).count_ones() as i32);
+        let pieces = own & !b.pieces[PAWN] & !b.pieces[KING];
+        acc.add(PAWN_THREAT, sign * (pieces & enemy_pawn_att).count_ones() as i32);
     }
+    acc.add(TEMPO, if b.side == WHITE { 1 } else { -1 });
 }
 
 /// Static evaluation from the side to move's point of view, in centipawns.
