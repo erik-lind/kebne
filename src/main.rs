@@ -38,6 +38,15 @@ fn main() {
             kebne::attacks::dump_magics();
             return;
         }
+        Some("eval") => {
+            // kebne eval NETFILE|- FEN...   static evaluation (side to move's view)
+            if args[2] != "-" {
+                kebne::nnue::load(&args[2]).unwrap();
+            }
+            let b = Board::from_fen(&args[3..].join(" ")).unwrap();
+            println!("{}", kebne::eval::evaluate(&b));
+            return;
+        }
         Some("bench") => {
             bench(args.get(2).and_then(|s| s.parse().ok()).unwrap_or(10));
             return;
@@ -103,6 +112,7 @@ fn uci_loop() {
                 println!("id author Erik Lind");
                 println!("option name Hash type spin default 64 min 1 max 4096");
                 println!("option name Threads type spin default 1 min 1 max 1");
+                println!("option name EvalFile type string default <none>");
                 println!("uciok");
             }
             Some("isready") => println!("readyok"),
@@ -111,6 +121,13 @@ fn uci_loop() {
                 // setoption name Hash value 128
                 if let (Some(ni), Some(vi)) = (t.iter().position(|&x| x == "name"), t.iter().position(|&x| x == "value")) {
                     let name = t[ni + 1..vi].join(" ").to_lowercase();
+                    if name == "evalfile" {
+                        let path = t[vi + 1..].join(" ");
+                        match kebne::nnue::load(&path) {
+                            Ok(()) => println!("info string loaded net {path}"),
+                            Err(e) => println!("info string EvalFile error: {e}"),
+                        }
+                    }
                     if name == "hash" {
                         if let Ok(mb) = t[vi + 1].parse::<usize>() {
                             hash_mb = mb.clamp(1, 4096);

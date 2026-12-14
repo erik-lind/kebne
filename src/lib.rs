@@ -2,6 +2,7 @@
 pub mod attacks;
 pub mod board;
 pub mod eval;
+pub mod nnue;
 pub mod search;
 pub mod tuned;
 
