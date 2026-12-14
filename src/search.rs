@@ -269,7 +269,9 @@ impl Searcher {
                 let victim = if m.flags() == EP { PAWN } else { b.mailbox[m.to()] as usize % 6 };
                 let attacker = b.mailbox[m.from()] as usize % 6;
                 let promo = if m.is_promo() { PIECE_VALUE[m.promo_piece()] } else { 0 };
-                100_000 + 10 * PIECE_VALUE[victim] - attacker as i32 + promo
+                let mvv_lva = 10 * PIECE_VALUE[victim] - attacker as i32 + promo;
+                // losing captures go after the quiet moves
+                if b.see_ge(m, 0) { 100_000 + mvv_lva } else { -60_000 + mvv_lva }
             } else if m.is_promo() {
                 if m.promo_piece() == QUEEN { 95_000 } else { -100_000 }
             } else if m == self.killers[ply][0] {
@@ -492,6 +494,10 @@ impl Searcher {
                 if stand + PIECE_VALUE[victim] + 200 < alpha {
                     continue;
                 }
+            }
+            // losing captures cannot help a side that is already at or above alpha
+            if scores[i] < 0 {
+                continue;
             }
             if !b.make(m) {
                 continue;

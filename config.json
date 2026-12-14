@@ -32,7 +32,7 @@
         "additional_lines_rgx": [],
         "event_name": "Fastchess Tournament",
         "site": "?",
-        "file": "matches/kebne-v0.1-sf2000.pgn",
+        "file": "matches/kebne-v0.1-sf2400.pgn",
         "notation": 0,
         "append_file": true,
         "track_nodes": false,
@@ -60,7 +60,7 @@
     },
     "config_name": "config.json",
     "output": 0,
-    "seed": 1503060764923930373,
+    "seed": 10941781452482420704,
     "variant": 0,
     "type": 0,
     "gauntlet_seeds": 1,
@@ -118,7 +118,7 @@
             "variant": 0
         },
         {
-            "name": "sf2000",
+            "name": "sf2400",
             "dir": "",
             "cmd": "/usr/games/stockfish",
             "args": "",
@@ -130,7 +130,7 @@
                 ],
                 [
                     "UCI_Elo",
-                    "2000"
+                    "2400"
                 ],
                 [
                     "Hash",
@@ -156,12 +156,12 @@
         }
     ],
     "stats": {
-        "kebne-v0.1 vs sf2000": {
-            "wins": 56,
+        "kebne-v0.1 vs sf2400": {
+            "wins": 15,
             "losses": 4,
-            "draws": 0,
-            "penta_WW": 26,
-            "penta_WD": 0,
+            "draws": 1,
+            "penta_WW": 5,
+            "penta_WD": 1,
             "penta_WL": 4,
             "penta_DD": 0,
             "penta_LD": 0,
