@@ -47,6 +47,54 @@ fn main() {
             println!("{}", kebne::eval::evaluate(&b));
             return;
         }
+        Some("nncheck") => {
+            // kebne nncheck NET [GAMES]: incremental accumulators == full refresh along
+            // random games (with make/unmake), including castling, ep and promotions
+            kebne::nnue::load(&args[2]).unwrap();
+            let net = kebne::nnue::net().unwrap();
+            let games: usize = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(200);
+            let mut rng = 0x9E37_79B9_7F4A_7C15u64;
+            let mut next = move |n: usize| {
+                rng ^= rng << 13;
+                rng ^= rng >> 7;
+                rng ^= rng << 17;
+                (rng % n as u64) as usize
+            };
+            let (mut checked, mut kinds) = (0u64, [0u64; 4]); // captures, ep, castles, promos
+            for _ in 0..games {
+                let mut b = Board::startpos();
+                for _ply in 0..300 {
+                    let moves = b.legal_moves();
+                    if moves.is_empty() || b.halfmove >= 100 {
+                        break;
+                    }
+                    // try every move once (make, check, unmake), then play a random one
+                    for &m in &moves {
+                        b.make(m);
+                        let inc = net.evaluate(&b);
+                        let full = {
+                            let mut c = b.clone();
+                            c.nn_refresh();
+                            net.evaluate(&c)
+                        };
+                        assert_eq!(inc, full, "mismatch after {} in {}", m.uci(), b.fen());
+                        b.unmake();
+                        checked += 1;
+                        if m.is_capture() { kinds[0] += 1; }
+                        if m.flags() == kebne::board::EP { kinds[1] += 1; }
+                        if m.flags() == kebne::board::KCASTLE || m.flags() == kebne::board::QCASTLE { kinds[2] += 1; }
+                        if m.is_promo() { kinds[3] += 1; }
+                    }
+                    // and the accumulator after unmaking must equal the one before
+                    let mut c = b.clone();
+                    c.nn_refresh();
+                    assert_eq!(b.nn_top(), c.nn_top(), "drift at {}", b.fen());
+                    b.make(moves[next(moves.len())]);
+                }
+            }
+            println!("nncheck ok: {checked} moves (captures {}, ep {}, castles {}, promotions {})", kinds[0], kinds[1], kinds[2], kinds[3]);
+            return;
+        }
         Some("bench") => {
             bench(args.get(2).and_then(|s| s.parse().ok()).unwrap_or(10));
             return;

@@ -12,8 +12,8 @@ const QB: i32 = 64;
 pub const MAX_H: usize = 1024;
 
 pub struct Net {
-    h: usize,
-    w1: Vec<i16>, // 768 x h
+    pub(crate) h: usize,
+    pub(crate) w1: Vec<i16>, // 768 x h
     b1: Vec<i16>,
     w2: Vec<i16>, // 2h: side to move, then other side
     b2: i32,      // scaled by QA * QB
@@ -63,12 +63,12 @@ impl Net {
         })
     }
 
-    /// Evaluation in centipawns from the side to move's view.
-    pub fn evaluate(&self, b: &Board) -> i32 {
+    /// Both accumulators computed from scratch: white view then black view (2h values).
+    pub fn accumulators(&self, b: &Board) -> Vec<i16> {
         let h = self.h;
-        let mut acc = [[0i16; MAX_H]; 2]; // [white view, black view]
-        acc[0][..h].copy_from_slice(&self.b1);
-        acc[1][..h].copy_from_slice(&self.b1);
+        let mut acc = Vec::with_capacity(2 * h * 128);
+        acc.extend_from_slice(&self.b1);
+        acc.extend_from_slice(&self.b1);
         for color in 0..2 {
             for pt in 0..6 {
                 let mut bb = b.bb(color, pt);
@@ -77,16 +77,34 @@ impl Net {
                     bb &= bb - 1;
                     let iw = color * 384 + pt * 64 + sq;
                     let ib = (color ^ 1) * 384 + pt * 64 + (sq ^ 56);
-                    for (a, w) in acc[0][..h].iter_mut().zip(&self.w1[iw * h..(iw + 1) * h]) {
-                        *a += w;
-                    }
-                    for (a, w) in acc[1][..h].iter_mut().zip(&self.w1[ib * h..(ib + 1) * h]) {
-                        *a += w;
-                    }
+                    let (wv, bv) = acc.split_at_mut(h);
+                    wv.iter_mut().zip(&self.w1[iw * h..(iw + 1) * h]).for_each(|(a, w)| *a += w);
+                    bv.iter_mut().zip(&self.w1[ib * h..(ib + 1) * h]).for_each(|(a, w)| *a += w);
                 }
             }
         }
-        let (us, them) = if b.side == 0 { (&acc[0], &acc[1]) } else { (&acc[1], &acc[0]) };
+        acc
+    }
+
+    /// Evaluation in centipawns from the side to move's view. Uses the board's
+    /// incremental accumulator when it has one, otherwise computes it from scratch.
+    pub fn evaluate(&self, b: &Board) -> i32 {
+        let fresh;
+        let acc: &[i16] = match b.nn_top() {
+            Some(a) if b.nn_h == self.h => a,
+            _ => {
+                fresh = self.accumulators(b);
+                &fresh
+            }
+        };
+        self.output(acc, b.side)
+    }
+
+    #[inline]
+    fn output(&self, acc: &[i16], side: usize) -> i32 {
+        let h = self.h;
+        let (wv, bv) = acc.split_at(h);
+        let (us, them) = if side == 0 { (wv, bv) } else { (bv, wv) };
         let mut out: i32 = 0;
         for i in 0..h {
             out += (us[i] as i32).clamp(0, QA) * self.w2[i] as i32;

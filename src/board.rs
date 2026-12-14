@@ -170,6 +170,10 @@ pub struct Board {
     pub fullmove: u16,
     pub hash: u64,
     history: Vec<Undo>,
+    /// NNUE accumulator stack, one entry of 2 * nn_h values (white view, black view)
+    /// per ply; nn_h == 0 when no net is in use.
+    pub(crate) nn: Vec<i16>,
+    pub(crate) nn_h: usize,
 }
 
 pub const STARTPOS: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -191,6 +195,8 @@ impl Board {
             fullmove: 1,
             hash: 0,
             history: Vec::with_capacity(512),
+            nn: Vec::new(),
+            nn_h: 0,
         };
         let parts: Vec<&str> = fen.split_whitespace().collect();
         if parts.len() < 4 {
@@ -234,6 +240,7 @@ impl Board {
         b.halfmove = parts.get(4).and_then(|s| s.parse().ok()).unwrap_or(0);
         b.fullmove = parts.get(5).and_then(|s| s.parse().ok()).unwrap_or(1);
         b.hash = b.compute_hash();
+        b.nn_refresh();
         Ok(b)
     }
 
@@ -313,6 +320,9 @@ impl Board {
         self.colors[p as usize / 6] |= b;
         self.mailbox[sq] = p;
         self.hash ^= zobrist().piece[p as usize][sq];
+        if self.nn_h != 0 {
+            self.nn_update(p as usize, sq, true);
+        }
     }
     #[inline(always)]
     fn remove(&mut self, sq: usize) {
@@ -322,6 +332,48 @@ impl Board {
         self.colors[p as usize / 6] &= !b;
         self.mailbox[sq] = EMPTY;
         self.hash ^= zobrist().piece[p as usize][sq];
+        if self.nn_h != 0 {
+            self.nn_update(p as usize, sq, false);
+        }
+    }
+
+    /// Add or remove piece `p` (colour * 6 + type) on `sq` in the top accumulator.
+    #[inline(always)]
+    fn nn_update(&mut self, p: usize, sq: usize, add: bool) {
+        let Some(net) = crate::nnue::net() else { return };
+        let h = self.nn_h;
+        let top = self.nn.len() - 2 * h;
+        let iw = p * 64 + sq; // white view: colour * 384 + type * 64 + square
+        let ib = (if p < 6 { p + 6 } else { p - 6 }) * 64 + (sq ^ 56); // black view
+        let (wv, bv) = self.nn[top..].split_at_mut(h);
+        let (rw, rb) = (&net.w1[iw * h..(iw + 1) * h], &net.w1[ib * h..(ib + 1) * h]);
+        if add {
+            wv.iter_mut().zip(rw).for_each(|(a, w)| *a += w);
+            bv.iter_mut().zip(rb).for_each(|(a, w)| *a += w);
+        } else {
+            wv.iter_mut().zip(rw).for_each(|(a, w)| *a -= w);
+            bv.iter_mut().zip(rb).for_each(|(a, w)| *a -= w);
+        }
+    }
+
+    /// Start using the loaded net (if any): one accumulator computed from scratch.
+    pub fn nn_refresh(&mut self) {
+        match crate::nnue::net() {
+            Some(net) => {
+                self.nn_h = net.h;
+                self.nn = net.accumulators(self);
+            }
+            None => {
+                self.nn_h = 0;
+                self.nn.clear();
+            }
+        }
+    }
+
+    /// Top accumulator (white view, black view), if the incremental net is in use.
+    #[inline]
+    pub fn nn_top(&self) -> Option<&[i16]> {
+        if self.nn_h == 0 { None } else { Some(&self.nn[self.nn.len() - 2 * self.nn_h..]) }
     }
     #[inline(always)]
     fn shift(&mut self, from: usize, to: usize) {
@@ -365,6 +417,10 @@ impl Board {
         let us = self.side;
         let moving = self.mailbox[from];
         let captured = if fl == EP { (((us ^ 1) * 6) + PAWN) as u8 } else { self.mailbox[to] };
+        if self.nn_h != 0 {
+            let top = self.nn.len() - 2 * self.nn_h;
+            self.nn.extend_from_within(top..);
+        }
         self.history.push(Undo {
             mv: m,
             captured,
@@ -418,6 +474,13 @@ impl Board {
 
     pub fn unmake(&mut self) {
         let u = self.history.pop().expect("unmake with empty history");
+        // the accumulator before the move is still on the stack: drop the top one and
+        // restore the pieces without touching it
+        let nn_h = self.nn_h;
+        if nn_h != 0 {
+            self.nn.truncate(self.nn.len() - 2 * nn_h);
+            self.nn_h = 0;
+        }
         let m = u.mv;
         self.side ^= 1;
         let us = self.side;
@@ -448,6 +511,7 @@ impl Board {
         self.ep = u.ep;
         self.halfmove = u.halfmove;
         self.hash = u.hash;
+        self.nn_h = nn_h;
     }
 
     /// Pass the move (for null-move pruning). Must not be in check.
