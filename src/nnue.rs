@@ -105,11 +105,13 @@ impl Net {
         let h = self.h;
         let (wv, bv) = acc.split_at(h);
         let (us, them) = if side == 0 { (wv, bv) } else { (bv, wv) };
-        let mut out: i32 = 0;
-        for i in 0..h {
-            out += (us[i] as i32).clamp(0, QA) * self.w2[i] as i32;
-            out += (them[i] as i32).clamp(0, QA) * self.w2[h + i] as i32;
-        }
+        let (w_us, w_them) = self.w2.split_at(h);
+        // clamp in i16 and multiply i16 x i16 -> i32, a shape the compiler turns into
+        // packed multiply-adds (pmaddwd); clamping in i32 first was 38 % of search time
+        let dot = |a: &[i16], w: &[i16]| -> i32 {
+            a.iter().zip(w).map(|(&x, &w)| x.clamp(0, QA as i16) as i32 * w as i32).sum()
+        };
+        let out = dot(us, w_us) + dot(them, w_them);
         (out + self.b2) * 400 / (QA * QB)
     }
 }
