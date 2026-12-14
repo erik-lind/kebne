@@ -1,21 +1,51 @@
-# Kebne — a UCI chess engine by Erik Lind
+# Kebne
 
-Named after Kebnekaise. Rust, no dependencies. Started 2026-12-14.
+A UCI chess engine written in Rust, with no dependencies. Named after
+Kebnekaise, the highest mountain in Sweden. Started 2026-12-14 by Erik Lind.
 
-- `src/attacks.rs` magic bitboards (found at startup), leaper tables
-- `src/board.rs`   board, make/unmake, zobrist, FEN, pseudo-legal movegen, perft
-- `src/eval.rs`    linear tapered eval (material, PST, mobility, pawns, rooks, king shield);
-                   written as features x weights so it can be Texel-tuned
-- `src/search.rs`  iterative deepening, aspiration, PVS, TT, qsearch, null move, RFP,
-                   LMR, LMP, IIR, killers, history
-- `src/main.rs`    UCI loop; `kebne perft D [FEN]`, `kebne bench [D]`
+## Build and run
 
-Testing: `cargo test --release` (perft suite, magic check, eval symmetry).
-Matches: fastchess (~/bin, built from ~/src/fastchess), books in books/ (not in git),
-`./gauntlet-sf.sh BIN ELO GAMES [TC]` plays Stockfish with UCI_Elo. Results in matches/.
-Snapshot binaries as kebne-vX.Y for A/B tests.
+    cargo build --release
+    ./target/release/kebne            # speaks UCI on stdin/stdout
 
-## Results (honest scoreboard)
+Use it from any UCI GUI (Cute Chess, Arena, En Croissant, ...) or a match
+runner such as fastchess.
+
+UCI options: `Hash` (MB, default 64). Single-threaded.
+
+Command-line extras:
+
+    kebne perft DEPTH [FEN]           # count leaf nodes (move generator check)
+    kebne bench [DEPTH]               # fixed search on a few positions, prints nps
+
+## How it works
+
+- `src/attacks.rs` magic bitboards (magics embedded), leaper tables
+- `src/board.rs`   board, make/unmake, Zobrist hashing, FEN, pseudo-legal movegen, perft, SEE
+- `src/eval.rs`    linear tapered evaluation: material, piece-square tables, mobility,
+                   pawn structure, rooks, king shield and king-zone attacks, tempo.
+                   Written as features x weights so it can be Texel-tuned.
+- `src/search.rs`  iterative deepening, aspiration windows, PVS, transposition table,
+                   quiescence search with SEE pruning, null-move pruning, reverse futility
+                   pruning, late-move reductions and pruning, IIR, killers, history
+- `src/main.rs`    UCI loop
+- `src/bin/tune.rs` Texel tuner (logistic loss over quiet positions from PGN files)
+
+## Testing
+
+`cargo test --release` runs a perft suite (start position, Kiwipete and others,
+checked against Stockfish), a magic-bitboard check, SEE tests and an evaluation
+symmetry test.
+
+Strength is measured with [fastchess](https://github.com/Disservin/fastchess).
+The scripts expect `fastchess` and `stockfish` on PATH (or set `FASTCHESS` /
+`STOCKFISH`) and opening books in `books/` (from official-stockfish/books):
+
+- `./sprt.sh NEW OLD` A/B test of two binaries (SPRT, normalized bounds [0, 5])
+- `./gauntlet-sf.sh BIN ELO GAMES [TC]` match against Stockfish with `UCI_Elo`
+- `./datagen-self.sh BIN ROUNDS [NODES]` self-play games for tuning
+
+## Results
 
 SPRT = fastchess, 8+0.08 s, 8moves_v3 openings, normalized bounds [0, 5].
 
@@ -23,9 +53,16 @@ SPRT = fastchess, 8+0.08 s, 8moves_v3 openings, normalized bounds [0, 5].
 |---|---|---|
 | v0.1 | first complete engine | vs Stockfish UCI_Elo 2400 at 10+0.1: 49.5/60 |
 | v0.2 | SEE (capture ordering, qsearch pruning) | adopted |
-| v0.3 | mobility tables, king attack, tempo, supported/phalanx pawns, pawn threats (hand-set weights) | vs v0.2: +29.3 +/- 15.6 Elo, 1080 games (stopped at LLR 1.62) |
+| v0.3 | mobility tables, king attack, tempo, supported/phalanx pawns, pawn threats (hand-set weights) | vs v0.2: +29.3 +/- 15.6 Elo, 1080 games |
 | (rejected) | Texel weights tuned on Stockfish games from unbalanced (UHO) openings | vs v0.2: -157 +/- 36 Elo |
 
-Lesson from the rejected tune: the training positions must look like the positions the
-engine actually plays. Next: tune on Kebne self-play from balanced openings, with a
-quiescence filter (`datagen-self.sh`, `src/bin/tune.rs`).
+Stockfish's `UCI_Elo` is calibrated at longer time controls, so the v0.1 number
+is only a rough guide.
+
+Lesson from the rejected tune: the training positions must look like the
+positions the engine actually plays. Next step: tune on Kebne's own self-play
+games from balanced openings.
+
+## License
+
+MIT, see `LICENSE`.

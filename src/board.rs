@@ -537,7 +537,7 @@ impl Board {
             up = -8;
         }
         let from_of = |to: usize, d: i32| (to as i32 - d) as usize;
-        let mut push_promos = |list: &mut MoveList, from: usize, to: usize, cap: bool| {
+        let push_promos = |list: &mut MoveList, from: usize, to: usize, cap: bool| {
             let base = PROMO | if cap { CAPTURE } else { 0 };
             if noisy_only && !cap {
                 list.push(Move::new(from, to, base | 3));

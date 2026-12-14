@@ -5,7 +5,7 @@
 NEW=$1; OLD=$2; TC=${3:-8+0.08}; ELO1=${4:-5}; MAX=${5:-4000}
 cd "$(dirname "$0")"
 TAG=sprt-$(basename "$NEW")-vs-$(basename "$OLD")
-$HOME/bin/fastchess -engine cmd="$NEW" name="$(basename "$NEW")" -engine cmd="$OLD" name="$(basename "$OLD")" \
+"${FASTCHESS:-fastchess}" -engine cmd="$NEW" name="$(basename "$NEW")" -engine cmd="$OLD" name="$(basename "$OLD")" \
   -each tc=$TC option.Hash=16 option.Threads=1 \
   -openings file=books/8moves_v3.pgn format=pgn order=random \
   -rounds $MAX -games 2 -repeat -concurrency 7 -recover \

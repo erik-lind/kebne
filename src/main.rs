@@ -1,6 +1,6 @@
 //! Kebne: a UCI chess engine by Erik Lind. Named after Kebnekaise.
 
-use kebne::board::{self, perft, Board, STARTPOS};
+use kebne::board::{perft, Board, STARTPOS};
 use kebne::eval;
 use kebne::search::{self, Limits, Searcher};
 use std::io::{self, BufRead, Write};
@@ -142,17 +142,12 @@ fn uci_loop() {
 }
 
 fn parse_position(t: &[&str]) -> Option<Board> {
-    let mut i = 1;
-    let mut b = match t.get(1).copied() {
-        Some("startpos") => {
-            i = 2;
-            Board::startpos()
-        }
+    let (mut b, i) = match t.get(1).copied() {
+        Some("startpos") => (Board::startpos(), 2),
         Some("fen") => {
             let end = t.iter().position(|&x| x == "moves").unwrap_or(t.len());
             let fen = t[2..end].join(" ");
-            i = end;
-            Board::from_fen(&fen).ok()?
+            (Board::from_fen(&fen).ok()?, end)
         }
         _ => return None,
     };
