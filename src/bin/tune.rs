@@ -16,6 +16,7 @@ use std::time::Instant;
 
 struct Trace {
     c: Vec<i32>,
+    seen: Vec<bool>,
     touched: Vec<usize>,
 }
 
@@ -24,7 +25,10 @@ impl Acc for Trace {
         if n == 0 {
             return;
         }
-        if self.c[idx] == 0 {
+        // A count can return to zero (white +1, black -1) and change again later,
+        // so "was zero" is not the same as "first time": track first touch explicitly.
+        if !self.seen[idx] {
+            self.seen[idx] = true;
             self.touched.push(idx);
         }
         self.c[idx] += n;
@@ -44,7 +48,7 @@ struct Data {
 }
 
 fn parse_games(text: &str, train: &mut Data, valid: &mut Data, skip_plies: usize) -> (usize, usize) {
-    let mut trace = Trace { c: vec![0; N_PARAMS], touched: Vec::new() };
+    let mut trace = Trace { c: vec![0; N_PARAMS], seen: vec![false; N_PARAMS], touched: Vec::new() };
     let (mut games, mut bad) = (0, 0);
     for game in text.split("\n[Event ").filter(|g| !g.trim().is_empty()) {
         let mut result = None;
@@ -93,6 +97,7 @@ fn parse_games(text: &str, train: &mut Data, valid: &mut Data, skip_plies: usize
             if ply >= skip_plies && !b.in_check() && !m.is_capture() && !m.is_promo() {
                 for &i in &trace.touched {
                     trace.c[i] = 0;
+                    trace.seen[i] = false;
                 }
                 trace.touched.clear();
                 eval::evaluate_with(&b, &mut trace);
@@ -123,6 +128,33 @@ fn eval_pos(p: &Pos, feats: &[(u16, i16)], w: &[[f64; 2]]) -> f64 {
         eg += w[i as usize][1] * c as f64;
     }
     mg * p.mg_w + eg * (1.0 - p.mg_w)
+}
+
+/// Move the mean of each piece's PST and mobility table into its material value.
+/// Every piece has exactly one PST and one mobility entry active, so this leaves
+/// every evaluation unchanged; it only removes the free offset between them.
+fn recentre(w: &mut [[f64; 2]]) {
+    use kebne::eval::{MAT, MOB, MOB_LEN, PST};
+    for pt in 0..6 {
+        let squares: Vec<usize> = if pt == 0 { (8..56).collect() } else { (0..64).collect() };
+        for j in 0..2 {
+            let mean = squares.iter().map(|&sq| w[PST + pt * 64 + sq][j]).sum::<f64>() / squares.len() as f64;
+            for &sq in &squares {
+                w[PST + pt * 64 + sq][j] -= mean;
+            }
+            if pt < 5 {
+                w[MAT + pt][j] += mean;
+            }
+            if (1..5).contains(&pt) {
+                let (o, n) = (MOB[pt - 1], MOB_LEN[pt - 1]);
+                let mean = (0..n).map(|c| w[o + c][j]).sum::<f64>() / n as f64;
+                for c in 0..n {
+                    w[o + c][j] -= mean;
+                }
+                w[MAT + pt][j] += mean;
+            }
+        }
+    }
 }
 
 fn sigmoid(x: f64) -> f64 {
@@ -232,7 +264,25 @@ fn main() {
     );
 
     let mut w: Vec<[f64; 2]> = eval::weights().iter().map(|x| [x[0] as f64, x[1] as f64]).collect();
-    let k = best_k(&d, &w);
+    // Fixed K keeps weights on a centipawn scale (100 cp ~ 64 %), which the search's
+    // margins assume. KEBNE_FIT_K=1 fits K to the data instead.
+    let k = if std::env::var("KEBNE_FIT_K").is_ok() { best_k(&d, &w) } else { (10f64).ln() / 400.0 };
+    eprintln!("(K that best fits the starting weights would be {:.5})", best_k(&d, &w));
+    if std::env::var("KEBNE_CHECK").is_ok() {
+        let l0 = loss(&d, &w, k);
+        let mut w2 = w.clone();
+        recentre(&mut w2);
+        eprintln!("recentre check: loss {l0:.8} -> {:.8}", loss(&d, &w2, k));
+        // count PST and mobility features per position for a sample
+        for p in d.pos.iter().take(3) {
+            let f = &d.feats[p.start..p.start + p.len];
+            let pst: i32 = f.iter().filter(|(i, _)| (*i as usize) >= eval::PST && (*i as usize) < eval::PST + 384).map(|x| x.1 as i32).sum();
+            let mat: i32 = f.iter().filter(|(i, _)| (*i as usize) < eval::PST).map(|x| x.1 as i32).sum();
+            eprintln!("  sum of signed PST counts {pst}, material counts {mat}");
+        }
+        std::process::exit(0);
+    }
+    let lambda: f64 = std::env::var("KEBNE_L2").ok().and_then(|v| v.parse().ok()).unwrap_or(1e-9);
     let start_loss = loss(&d, &w, k);
     let start_val = loss(&val, &w, k);
     eprintln!("K = {k:.5}, start loss {start_loss:.6}, validation {start_val:.6}");
@@ -245,7 +295,11 @@ fn main() {
     let mut m = vec![[0.0f64; 2]; N_PARAMS];
     let mut v = vec![[0.0f64; 2]; N_PARAMS];
     for ep in 1..=epochs {
-        let g = gradient(&d, &w, k);
+        let mut g = gradient(&d, &w, k);
+        for i in eval::PST..eval::BISHOP_PAIR {
+            g[i][0] += 2.0 * lambda * w[i][0];
+            g[i][1] += 2.0 * lambda * w[i][1];
+        }
         for i in 0..N_PARAMS {
             for j in 0..2 {
                 m[i][j] = b1 * m[i][j] + (1.0 - b1) * g[i][j];
@@ -254,6 +308,9 @@ fn main() {
                 let vh = v[i][j] / (1.0 - b2.powi(ep as i32));
                 w[i][j] -= lr * mh / (vh.sqrt() + eps);
             }
+        }
+        if std::env::var("KEBNE_NO_RECENTRE").is_err() {
+            recentre(&mut w);
         }
         if ep % 50 == 0 || ep == epochs {
             let vl = loss(&val, &w, k);
