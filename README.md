@@ -27,7 +27,7 @@ Command-line extras:
                    Written as features x weights so it can be Texel-tuned.
 - `src/search.rs`  iterative deepening, aspiration windows, PVS, transposition table,
                    quiescence search with SEE pruning, null-move pruning, reverse futility
-                   pruning, late-move reductions and pruning, IIR, killers, history
+                   pruning, futility pruning, late-move reductions and pruning, IIR, killers, history
 - `src/main.rs`    UCI loop
 - `src/bin/tune.rs` Texel tuner (logistic loss over quiet positions from PGN files)
 
@@ -54,6 +54,7 @@ SPRT = fastchess, 8+0.08 s, 8moves_v3 openings, normalized bounds [0, 5].
 | v0.1 | first complete engine | vs Stockfish UCI_Elo 2400 at 10+0.1: 49.5/60 |
 | v0.2 | SEE (capture ordering, qsearch pruning) | adopted |
 | v0.3 | mobility tables, king attack, tempo, supported/phalanx pawns, pawn threats (hand-set weights) | vs v0.2: +29.3 +/- 15.6 Elo, 1080 games |
+| v0.4 | futility pruning of quiet moves; "improving" heuristic in RFP, LMP and LMR | vs v0.3: +26.0 +/- 10.7 Elo, 2078 games |
 | (rejected) | Texel weights tuned on Stockfish games from unbalanced (UHO) openings | vs v0.2: -157 +/- 36 Elo |
 
 Stockfish's `UCI_Elo` is calibrated at longer time controls, so the v0.1 number
