@@ -9,6 +9,10 @@ Texel tuner, and its own neural-network trainer and data generator. The move
 generator, every search technique and the network maths are written out in this
 repository.
 
+**Play against it:** [KebneBot on Lichess](https://lichess.org/@/KebneBot) runs the
+latest version. Challenge it to a standard game from 30 seconds to 30 minutes,
+casual or rated (a free Lichess account is needed).
+
 How it was made, with references to the research it builds on:
 [docs/how-it-was-made.md](docs/how-it-was-made.md).
 
