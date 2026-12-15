@@ -78,6 +78,7 @@ SPRT = fastchess, 8+0.08 s, 8moves_v3 openings, normalized bounds [0, 5].
 | v0.4 | futility pruning of quiet moves; "improving" heuristic in RFP, LMP and LMR | vs v0.3: +26.0 +/- 10.7 Elo, 2078 games |
 | v0.5 | neural-network evaluation (net kebne-1, trained on 50M positions of v0.4 self-play) | vs v0.4: +297.5 +/- 39.0 Elo, 350 games |
 | (rejected) | Texel weights tuned on Stockfish games from unbalanced (UHO) openings | vs v0.2: -157 +/- 36 Elo |
+| (rejected) | continuation history (1 and 2 plies back) in move ordering and LMR | vs v0.5: -2.6 +/- 7.5 Elo, 3400 games, stopped undecided (not worth the code) |
 
 Stockfish's `UCI_Elo` is calibrated at longer time controls, so the v0.1 number
 is only a rough guide.
