@@ -5,9 +5,9 @@ mountain in Sweden. Started 2026-12-14 by Erik Lind.
 
 **Small by design:** about 2,900 lines of code in total, with zero
 dependencies beyond Rust's standard library. That includes the engine, its
-Texel tuner, and its own neural-network trainer and data generator (on branch
-`nnue` until the network passes its match test). The move generator, every
-search technique and the network maths are written out in this repository.
+Texel tuner, and its own neural-network trainer and data generator. The move
+generator, every search technique and the network maths are written out in this
+repository.
 
 How it was made, with references to the research it builds on:
 [docs/how-it-was-made.md](docs/how-it-was-made.md).
@@ -20,7 +20,9 @@ How it was made, with references to the research it builds on:
 Use it from any UCI GUI (Cute Chess, Arena, En Croissant, ...) or a match
 runner such as fastchess.
 
-UCI options: `Hash` (MB, default 64). Single-threaded.
+UCI options: `Hash` (MB, default 64); `EvalFile`: `<embedded>` (default, the
+network built into the binary), `<none>` (the hand-written evaluation) or the path
+of a network file. Single-threaded.
 
 Command-line extras:
 
@@ -38,6 +40,12 @@ Command-line extras:
                    quiescence search with SEE pruning, null-move pruning, reverse futility
                    pruning, futility pruning, late-move reductions and pruning, IIR, killers, history
 - `src/main.rs`    UCI loop
+- `src/nnue.rs`    neural-network evaluation (NNUE): 768 -> 128 x 2 -> 1, int16,
+                   incrementally updated in make/unmake. The net in `nets/default.bin`
+                   is embedded at build time; the hand-written evaluation remains as
+                   a fallback.
+- `src/bin/datagen.rs` self-play positions with search scores, for training
+- `src/bin/train.rs` network trainer (Adam, multithreaded, no libraries)
 - `src/bin/tune.rs` Texel tuner (logistic loss over quiet positions from PGN files)
 
 ## Testing
@@ -64,14 +72,15 @@ SPRT = fastchess, 8+0.08 s, 8moves_v3 openings, normalized bounds [0, 5].
 | v0.2 | SEE (capture ordering, qsearch pruning) | adopted |
 | v0.3 | mobility tables, king attack, tempo, supported/phalanx pawns, pawn threats (hand-set weights) | vs v0.2: +29.3 +/- 15.6 Elo, 1080 games |
 | v0.4 | futility pruning of quiet moves; "improving" heuristic in RFP, LMP and LMR | vs v0.3: +26.0 +/- 10.7 Elo, 2078 games |
+| v0.5 | neural-network evaluation (net kebne-1, trained on 50M positions of v0.4 self-play) | vs v0.4: +297.5 +/- 39.0 Elo, 350 games |
 | (rejected) | Texel weights tuned on Stockfish games from unbalanced (UHO) openings | vs v0.2: -157 +/- 36 Elo |
 
 Stockfish's `UCI_Elo` is calibrated at longer time controls, so the v0.1 number
 is only a rough guide.
 
 Lesson from the rejected tune: the training positions must look like the
-positions the engine actually plays. Next step: tune on Kebne's own self-play
-games from balanced openings.
+positions the engine actually plays. The network was therefore trained on
+Kebne's own self-play games from balanced openings.
 
 ## License
 

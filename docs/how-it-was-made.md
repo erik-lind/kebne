@@ -35,7 +35,7 @@ was written for this project; no code was copied from other engines.
 | `src/bin/datagen.rs` | 126 | self-play training data for the network |
 | `src/nnue.rs` | 125 | neural network inference |
 
-(Counts from 15 December 2026, including the network code on branch `nnue`.)
+(Counts from 15 December 2026.)
 
 ## How it was built
 
@@ -125,8 +125,8 @@ values. Checked against full recomputation over 680,000 moves, including
 castling, en passant and promotions. A Python emulator of the integer maths
 matches the engine exactly. It showed that a finer scale for the output layer
 cut the rounding error from 7.3 to 2.6 centipawns on average. Search speed
-with the network is about 1.2 million positions per second on one core,
-similar to the hand-written evaluation.
+with the network is about 2.9 million positions per second on one core, a
+little faster than with the hand-written evaluation.
 
 **First results** (100 games each against v0.4):
 
@@ -134,10 +134,11 @@ similar to the hand-written evaluation.
 |---|---|
 | 2 million positions | -96 Elo |
 | 16 million positions | **+147 Elo** |
-| 50 million positions | in progress |
+| 50 million positions | **+297 Elo** (SPRT passed: 264 wins, 21 losses, 65 draws in 350 games) |
 
-The network code is on branch `nnue` until the full network has passed its
-match.
+The 50-million-position network became **v0.5**, Kebne's biggest single step:
+more than all earlier improvements together. Training it took 9 minutes on 8
+cores; generating its data took 11 hours.
 
 ### Lichess
 
