@@ -140,6 +140,12 @@ The 50-million-position network became **v0.5**, Kebne's biggest single step:
 more than all earlier improvements together. Training it took 9 minutes on 8
 cores; generating its data took 11 hours.
 
+**Time management (v0.6).** The engine used to plan a fixed share of its
+remaining time per move. Now the planned time grows when the best move keeps
+changing between iterations and when the score drops, and shrinks when the best
+move is stable. **+7.9 Elo** over 6,908 games: a small gain, so the test needed
+many games to decide.
+
 ### Lichess
 
 Kebne plays on Lichess as [KebneBot](https://lichess.org/@/KebneBot) through
