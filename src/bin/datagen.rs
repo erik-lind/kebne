@@ -1,6 +1,7 @@
 //! Self-play data for training a neural evaluation.
 //!
-//! Usage: datagen OUT.txt THREADS GAMES [NODES] [SEED]
+//! Usage: datagen OUT.txt THREADS GAMES [NODES] [SEED] [EVAL]
+//! EVAL: <embedded> (default, the built-in net), <none> (hand-written eval) or a net file.
 //!
 //! Each game starts with 8 random plies from the start position (rejected if the
 //! position is already lopsided), then Kebne plays itself at a fixed node count.
@@ -89,7 +90,7 @@ fn play_game(s: &mut Searcher, rng: &mut Rng, nodes: u64) -> Option<(Vec<(String
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     if a.len() < 4 {
-        eprintln!("usage: datagen OUT.txt THREADS GAMES [NODES] [SEED]");
+        eprintln!("usage: datagen OUT.txt THREADS GAMES [NODES] [SEED] [EVAL]");
         std::process::exit(1);
     }
     let out = &a[1];
@@ -101,6 +102,13 @@ fn main() {
         |s| s.parse().unwrap(),
     );
     kebne::init();
+    match kebne::nnue::select(a.get(6).map_or("<embedded>", |s| s.as_str())) {
+        Ok(m) => eprintln!("datagen: evaluation = {m}"),
+        Err(e) => {
+            eprintln!("datagen: {e}");
+            std::process::exit(1);
+        }
+    }
     let file = OpenOptions::new().create(true).append(true).open(out).expect("open output");
     let w = Arc::new(Mutex::new(BufWriter::new(file)));
     let done = Arc::new(AtomicU64::new(0));
