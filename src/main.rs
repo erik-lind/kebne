@@ -105,6 +105,7 @@ fn main() {
 }
 
 fn bench(depth: i32) {
+    kebne::nnue::use_embedded();
     let stop = Arc::new(AtomicBool::new(false));
     let mut s = Searcher::new(16, stop);
     s.silent = true;
@@ -149,6 +150,7 @@ fn uci_loop() {
         });
     }
 
+    kebne::nnue::use_embedded();
     let mut hash_mb = 64;
     let mut s = Searcher::new(hash_mb, stop.clone());
     let mut b = Board::startpos();
@@ -160,7 +162,8 @@ fn uci_loop() {
                 println!("id author Erik Lind");
                 println!("option name Hash type spin default 64 min 1 max 4096");
                 println!("option name Threads type spin default 1 min 1 max 1");
-                println!("option name EvalFile type string default <none>");
+                let default = if kebne::nnue::has_embedded() { "<embedded>" } else { "<none>" };
+                println!("option name EvalFile type string default {default}");
                 println!("uciok");
             }
             Some("isready") => println!("readyok"),
@@ -170,11 +173,12 @@ fn uci_loop() {
                 if let (Some(ni), Some(vi)) = (t.iter().position(|&x| x == "name"), t.iter().position(|&x| x == "value")) {
                     let name = t[ni + 1..vi].join(" ").to_lowercase();
                     if name == "evalfile" {
-                        let path = t[vi + 1..].join(" ");
-                        match kebne::nnue::load(&path) {
-                            Ok(()) => println!("info string loaded net {path}"),
+                        let what = t[vi + 1..].join(" ");
+                        match kebne::nnue::select(&what) {
+                            Ok(m) => println!("info string using {m}"),
                             Err(e) => println!("info string EvalFile error: {e}"),
                         }
+                        b.nn_refresh();
                     }
                     if name == "hash" {
                         if let Ok(mb) = t[vi + 1].parse::<usize>() {

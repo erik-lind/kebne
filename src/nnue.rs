@@ -2,10 +2,12 @@
 //!
 //! The float net file (u32 H, then f32 W1[768*H], b1[H], W2[2H], b2) is quantised on
 //! load: hidden layer x QA (activations clipped to [0, QA]), output layer x QB.
-//! For now the accumulators are computed from scratch at every evaluation.
+//! The accumulators are kept incrementally in Board (see Board::nn_update).
+//!
+//! A net found at nets/default.bin at build time is embedded in the binary (build.rs).
 
 use crate::board::Board;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicPtr, Ordering};
 
 const QA: i32 = 255;
 const QB: i32 = 64;
@@ -19,18 +21,60 @@ pub struct Net {
     b2: i32,      // scaled by QA * QB
 }
 
-static NET: OnceLock<Net> = OnceLock::new();
+/// The net in use; null = hand-written evaluation. Nets are leaked when replaced, so a
+/// reference handed out by net() stays valid (switching happens a few times per run).
+static NET: AtomicPtr<Net> = AtomicPtr::new(std::ptr::null_mut());
 
-/// The loaded net, if any (the hand-written evaluation is used otherwise).
+#[cfg(embedded_net)]
+static EMBEDDED: &[u8] = include_bytes!("../nets/default.bin");
+#[cfg(not(embedded_net))]
+static EMBEDDED: &[u8] = &[];
+
+/// The net in use, if any (the hand-written evaluation is used otherwise).
 #[inline]
 pub fn net() -> Option<&'static Net> {
-    NET.get()
+    // SAFETY: the pointer is null or comes from Box::leak and is never freed.
+    unsafe { NET.load(Ordering::Acquire).as_ref() }
 }
 
+fn set(net: Option<Net>) {
+    let p = net.map_or(std::ptr::null_mut(), |n| Box::leak(Box::new(n)) as *mut Net);
+    NET.store(p, Ordering::Release);
+}
+
+/// True if this binary was built with an embedded net.
+pub fn has_embedded() -> bool {
+    !EMBEDDED.is_empty()
+}
+
+/// Use the embedded net, if the binary has one (otherwise the hand-written evaluation).
+pub fn use_embedded() {
+    set(if has_embedded() { Some(Net::from_bytes(EMBEDDED).expect("embedded net")) } else { None });
+}
+
+/// Select the evaluation: "<embedded>"/"<default>", "<none>"/"hand", or a net file path.
+/// Boards created earlier must be refreshed (Board::nn_refresh) before use.
+pub fn select(what: &str) -> Result<String, String> {
+    match what {
+        "" | "<embedded>" | "<default>" => {
+            use_embedded();
+            Ok(if has_embedded() { "embedded net".into() } else { "hand-written eval (no embedded net)".into() })
+        }
+        "<none>" | "none" | "hand" => {
+            set(None);
+            Ok("hand-written eval".into())
+        }
+        path => {
+            let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+            set(Some(Net::from_bytes(&bytes)?));
+            Ok(format!("net {path}"))
+        }
+    }
+}
+
+/// Load a net file (used by the command-line tools).
 pub fn load(path: &str) -> Result<(), String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-    let net = Net::from_bytes(&bytes)?;
-    NET.set(net).map_err(|_| "a net is already loaded".to_string())
+    select(path).map(|_| ())
 }
 
 impl Net {
