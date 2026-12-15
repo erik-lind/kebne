@@ -10,7 +10,9 @@ use crate::board::Board;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 const QA: i32 = 255;
-const QB: i32 = 64;
+// QB 512 instead of 64: mean |float - quantised| 7.3 -> 2.6 cp, max 29 -> 12 cp
+// (tools/nnue_qerr.py, 3000 positions, 16M-position trial net)
+const QB: i32 = 512;
 pub const MAX_H: usize = 1024;
 
 pub struct Net {
@@ -156,6 +158,7 @@ impl Net {
             a.iter().zip(w).map(|(&x, &w)| x.clamp(0, QA as i16) as i32 * w as i32).sum()
         };
         let out = dot(us, w_us) + dot(them, w_them);
-        (out + self.b2) * 400 / (QA * QB)
+        // i64: (out + b2) * 400 would overflow i32 beyond ~160 pawns at QB 512
+        ((out + self.b2) as i64 * 400 / (QA * QB) as i64) as i32
     }
 }

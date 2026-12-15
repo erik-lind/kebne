@@ -240,7 +240,8 @@ pub fn evaluate_with<A: Acc>(b: &Board, acc: &mut A) {
 /// Static evaluation from the side to move's point of view, in centipawns.
 pub fn evaluate(b: &Board) -> i32 {
     if let Some(net) = crate::nnue::net() {
-        return net.evaluate(b);
+        // keep a net's output out of the mate-score range the search reserves (> 30000)
+        return net.evaluate(b).clamp(-20_000, 20_000);
     }
     let mut s = Scorer { w: weights(), mg: 0, eg: 0 };
     evaluate_with(b, &mut s);
