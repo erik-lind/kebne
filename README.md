@@ -1,7 +1,16 @@
 # Kebne
 
-A UCI chess engine written in Rust, with no dependencies. Named after
-Kebnekaise, the highest mountain in Sweden. Started 2026-12-14 by Erik Lind.
+A UCI chess engine written in Rust. Named after Kebnekaise, the highest
+mountain in Sweden. Started 2026-12-14 by Erik Lind.
+
+**Small by design:** about 2,900 lines of code in total, with zero
+dependencies beyond Rust's standard library. That includes the engine, its
+Texel tuner, and its own neural-network trainer and data generator (on branch
+`nnue` until the network passes its match test). The move generator, every
+search technique and the network maths are written out in this repository.
+
+How it was made, with references to the research it builds on:
+[docs/how-it-was-made.md](docs/how-it-was-made.md).
 
 ## Build and run
 
