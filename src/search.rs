@@ -208,6 +208,11 @@ impl Searcher {
         }
         let max_depth = l.depth.unwrap_or(MAX_PLY as i32 - 1).min(MAX_PLY as i32 - 1);
         let mut score = 0;
+        // soft-time scaling: spend less when the best move is stable, more when it
+        // keeps changing or the score falls
+        let mut stability = 0usize;
+        let mut prev_best = Move::NONE;
+        let mut prev_score = 0;
         for depth in 1..=max_depth {
             self.sel_depth = 0;
             let mut delta = 25;
@@ -238,7 +243,20 @@ impl Searcher {
             if !self.silent {
                 self.report(depth, score);
             }
-            if self.stopped || self.start.elapsed() >= self.soft.mul_f32(0.6) {
+            if best == prev_best {
+                stability = (stability + 1).min(6);
+            } else {
+                stability = 0;
+            }
+            let stab_factor = [1.6, 1.3, 1.1, 1.0, 0.9, 0.8, 0.75][stability];
+            let drop = if depth > 1 { (prev_score - best_score).clamp(0, 100) } else { 0 };
+            let score_factor = 1.0 + drop as f32 / 200.0; // up to 1.5x after a 100 cp drop
+            prev_best = best;
+            prev_score = best_score;
+            // compare in f64: soft is Duration::MAX without a time limit, and scaling that
+            // Duration by more than 1 panics
+            let limit = self.soft.as_secs_f64() * 0.6 * stab_factor as f64 * score_factor as f64;
+            if self.stopped || self.start.elapsed().as_secs_f64() >= limit {
                 break;
             }
             if score.abs() > MATE_BOUND && l.depth.is_none() && !l.infinite {
