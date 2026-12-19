@@ -84,6 +84,21 @@ pub struct Limits {
 
 const PIECE_VALUE: [i32; 6] = [100, 320, 330, 500, 950, 0];
 
+// Correction history: per side to move and pawn structure, a running average of how far the
+// search result was from the static eval; added to the static eval before pruning decisions.
+const CORR_SIZE: usize = 16384;
+const CORR_GRAIN: i32 = 256; // entries are in 1/256 centipawn
+const CORR_MAX: i32 = 64 * CORR_GRAIN;
+
+/// An index for the pawn structure (both colours' pawns), mixed from the two bitboards.
+fn pawn_index(b: &Board) -> usize {
+    let wp = b.pieces[PAWN] & b.colors[0];
+    let bp = b.pieces[PAWN] & b.colors[1];
+    let mut h = wp.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ bp.wrapping_mul(0xC2B2_AE3D_27D4_EB4F).rotate_left(31);
+    h ^= h >> 29;
+    (h.wrapping_mul(0xBF58_476D_1CE4_E5B9) >> 50) as usize // top 14 bits: 0..CORR_SIZE
+}
+
 pub struct Searcher {
     pub tt: Tt,
     pub stop: Arc<AtomicBool>,
@@ -96,6 +111,7 @@ pub struct Searcher {
     node_limit: u64,
     killers: [[Move; 2]; MAX_PLY],
     history: Box<[[i32; 64]; 12]>,
+    corr: Box<[[i32; CORR_SIZE]; 2]>,
     /// Static eval at each ply of the current line (-INF when in check).
     evals: [i32; MAX_PLY],
     pv: Box<[[Move; MAX_PLY]; MAX_PLY]>,
@@ -125,6 +141,7 @@ impl Searcher {
             node_limit: u64::MAX,
             killers: [[Move::NONE; 2]; MAX_PLY],
             history: Box::new([[0; 64]; 12]),
+            corr: Box::new([[0; CORR_SIZE]; 2]),
             evals: [-INF; MAX_PLY],
             pv: Box::new([[Move::NONE; MAX_PLY]; MAX_PLY]),
             pv_len: [0; MAX_PLY],
@@ -137,6 +154,7 @@ impl Searcher {
     pub fn new_game(&mut self) {
         self.tt.clear();
         *self.history = [[0; 64]; 12];
+        *self.corr = [[0; CORR_SIZE]; 2];
         self.killers = [[Move::NONE; 2]; MAX_PLY];
     }
 
@@ -333,6 +351,20 @@ impl Searcher {
         *h += bonus - *h * bonus.abs() / 16_384;
     }
 
+    /// The static eval with the correction history applied (kept out of the mate range).
+    fn corrected_eval(&self, b: &Board) -> i32 {
+        let c = self.corr[b.side][pawn_index(b)] / CORR_GRAIN;
+        (evaluate(b) + c).clamp(-MATE_BOUND + 1, MATE_BOUND - 1)
+    }
+
+    /// Move the correction for this pawn structure towards `diff` (search result minus the
+    /// corrected static eval), with more weight for deeper searches.
+    fn update_corr(&mut self, b: &Board, depth: i32, diff: i32) {
+        let e = &mut self.corr[b.side][pawn_index(b)];
+        let w = (depth + 1).min(16);
+        *e = ((*e * (256 - w) + diff * CORR_GRAIN * w) / 256).clamp(-CORR_MAX, CORR_MAX);
+    }
+
     fn negamax(&mut self, b: &mut Board, mut depth: i32, mut alpha: i32, mut beta: i32, ply: usize, do_null: bool) -> i32 {
         self.pv_len[ply] = 0;
         if self.nodes & 2047 == 0 {
@@ -376,7 +408,7 @@ impl Searcher {
             }
         }
 
-        let static_eval = if in_check { -INF } else { evaluate(b) };
+        let static_eval = if in_check { -INF } else { self.corrected_eval(b) };
         self.evals[ply] = static_eval;
         // improving: our position got better since our last move (2 plies ago)
         let improving = !in_check && ply >= 2 && (self.evals[ply - 2] == -INF || static_eval > self.evals[ply - 2]);
@@ -503,6 +535,16 @@ impl Searcher {
             return if in_check { -MATE + ply as i32 } else { 0 };
         }
         let flag = if best >= beta { LOWER } else if best > orig_alpha { EXACT } else { UPPER };
+        // learn how far off the static eval was: only from quiet (or no) best moves, outside mate
+        // scores, and only when the bound says which side of the static eval the result lies on
+        if !in_check
+            && (best_move == Move::NONE || (!best_move.is_capture() && !best_move.is_promo()))
+            && best.abs() < MATE_BOUND
+            && !(flag == LOWER && best <= static_eval)
+            && !(flag == UPPER && best >= static_eval)
+        {
+            self.update_corr(b, depth, best - static_eval);
+        }
         self.tt.store(b.hash, best_move, score_to_tt(best, ply), depth, flag);
         best
     }
@@ -526,7 +568,7 @@ impl Searcher {
         }
         self.nodes += 1;
         self.sel_depth = self.sel_depth.max(ply);
-        let stand = evaluate(b);
+        let stand = self.corrected_eval(b);
         if ply >= MAX_PLY - 1 || stand >= beta {
             return stand;
         }
