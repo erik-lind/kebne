@@ -460,6 +460,14 @@ impl Searcher {
                     continue;
                 }
             }
+            // SEE pruning: at low depth, skip moves that lose too much material on their square
+            // (winning captures and killers, scored 89_000 and up, need no look)
+            if !pv_node && !in_check && legal >= 1 && depth <= 8 && best > -MATE_BOUND && scores[i] < 89_000 {
+                let limit = if quiet { -60 * depth } else { -20 * depth * depth };
+                if !b.see_ge(m, limit) {
+                    continue;
+                }
+            }
             let piece = b.mailbox[m.from()] as usize;
             if !b.make(m) {
                 continue;
