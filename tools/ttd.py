@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Time and nodes to a fixed depth over many positions, several engine binaries side by side.
-Usage: ttd.py DEPTH NPOS BIN BIN...   (the first is the base; positions: mid-game, from the UCI games in matches/)
+Usage: ttd.py DEPTH NPOS BIN BIN...   (the first is the base; positions: mid-game, from the UCI games in ./matches)
 Prints the geometric mean of nodes and time against the base. Faster to a depth is not yet stronger: SPRT decides."""
 import glob, math, os, re, subprocess, sys, threading
 
 depth, npos, bins = sys.argv[1], int(sys.argv[2]), sys.argv[3:]
-root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+root = os.getcwd()
 
 def positions():
     """The first 24 to 60 plies of every 5th game of one finished match."""

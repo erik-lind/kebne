@@ -24,7 +24,11 @@ struct Entry {
     score: i16,
     depth: i8,
     flag: u8,
+    eval: i16,
 }
+
+/// `eval` of an entry stored in check, where there is no static eval.
+const NO_EVAL: i32 = i16::MIN as i32;
 
 pub struct Tt {
     entries: Vec<Entry>,
@@ -46,7 +50,7 @@ impl Tt {
         let e = self.entries[self.index(key)];
         if e.key == key && e.flag != 0 { Some(e) } else { None }
     }
-    fn store(&mut self, key: u64, mv: Move, score: i32, depth: i32, flag: u8) {
+    fn store(&mut self, key: u64, mv: Move, score: i32, depth: i32, flag: u8, eval: i32) {
         let i = self.index(key);
         let e = &mut self.entries[i];
         // a quiescence result (depth 0) never replaces a real search of the same position
@@ -55,7 +59,7 @@ impl Tt {
         }
         // keep the old move if we have none for the same position
         let mv = if mv == Move::NONE && e.key == key { e.mv } else { mv };
-        *e = Entry { key, mv, score: score as i16, depth: depth.clamp(-1, 127) as i8, flag };
+        *e = Entry { key, mv, score: score as i16, depth: depth.clamp(-1, 127) as i8, flag, eval: eval as i16 };
     }
     pub fn hashfull(&self) -> usize {
         self.entries.iter().take(1000).filter(|e| e.flag != 0).count()
@@ -355,10 +359,10 @@ impl Searcher {
         *h += bonus - *h * bonus.abs() / 16_384;
     }
 
-    /// The static eval with the correction history applied (kept out of the mate range).
-    fn corrected_eval(&self, b: &Board) -> i32 {
+    /// A raw static eval with the correction history applied (kept out of the mate range).
+    fn corrected(&self, b: &Board, raw: i32) -> i32 {
         let c = self.corr[b.side][pawn_index(b)] / CORR_GRAIN;
-        (evaluate(b) + c).clamp(-MATE_BOUND + 1, MATE_BOUND - 1)
+        (raw + c).clamp(-MATE_BOUND + 1, MATE_BOUND - 1)
     }
 
     /// Move the correction for this pawn structure towards `diff` (search result minus the
@@ -401,9 +405,10 @@ impl Searcher {
             return self.qsearch(b, alpha, beta, ply);
         }
 
-        let mut tt_move = Move::NONE;
+        let (mut tt_move, mut raw) = (Move::NONE, NO_EVAL);
         if let Some(e) = self.tt.probe(b.hash) {
             tt_move = e.mv;
+            raw = e.eval as i32;
             if !pv_node && e.depth as i32 >= depth {
                 let s = score_from_tt(e.score as i32, ply);
                 if e.flag == EXACT || (e.flag == LOWER && s >= beta) || (e.flag == UPPER && s <= alpha) {
@@ -412,7 +417,10 @@ impl Searcher {
             }
         }
 
-        let static_eval = if in_check { -INF } else { self.corrected_eval(b) };
+        if raw == NO_EVAL && !in_check {
+            raw = evaluate(b);
+        }
+        let static_eval = if in_check { -INF } else { self.corrected(b, raw) };
         self.evals[ply] = static_eval;
         // improving: our position got better since our last move (2 plies ago)
         let improving = !in_check && ply >= 2 && (self.evals[ply - 2] == -INF || static_eval > self.evals[ply - 2]);
@@ -557,7 +565,7 @@ impl Searcher {
         {
             self.update_corr(b, depth, best - static_eval);
         }
-        self.tt.store(b.hash, best_move, score_to_tt(best, ply), depth, flag);
+        self.tt.store(b.hash, best_move, score_to_tt(best, ply), depth, flag, raw);
         best
     }
 
@@ -581,15 +589,19 @@ impl Searcher {
         self.nodes += 1;
         self.sel_depth = self.sel_depth.max(ply);
         // any stored result is at least as deep as this one
-        let mut tt_move = Move::NONE;
+        let (mut tt_move, mut raw) = (Move::NONE, NO_EVAL);
         if let Some(e) = self.tt.probe(b.hash) {
             tt_move = e.mv;
+            raw = e.eval as i32;
             let s = score_from_tt(e.score as i32, ply);
             if beta - alpha == 1 && (e.flag == EXACT || (e.flag == LOWER && s >= beta) || (e.flag == UPPER && s <= alpha)) {
                 return s;
             }
         }
-        let stand = self.corrected_eval(b);
+        if raw == NO_EVAL {
+            raw = evaluate(b);
+        }
+        let stand = self.corrected(b, raw);
         if ply >= MAX_PLY - 1 || stand >= beta {
             return stand;
         }
@@ -636,7 +648,7 @@ impl Searcher {
             }
         }
         let flag = if best >= beta { LOWER } else if best > orig_alpha { EXACT } else { UPPER };
-        self.tt.store(b.hash, best_move, score_to_tt(best, ply), 0, flag);
+        self.tt.store(b.hash, best_move, score_to_tt(best, ply), 0, flag, raw);
         best
     }
 }
