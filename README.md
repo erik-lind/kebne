@@ -82,7 +82,7 @@ SPRT = fastchess, 8+0.08 s, 8moves_v3 openings, normalized bounds [0, 5].
 | v0.7 | network kebne-2: same size, trained on 70M positions of v0.5 self-play | vs v0.6: +123.9 +/- 23.6 Elo, 526 games |
 | v0.8 | network kebne-3: 256 hidden units (was 128), trained on 61M positions of v0.7 self-play | vs v0.7: +8.4 +/- 5.6 Elo, 7598 games |
 | v0.9 | correction history: the static evaluation corrected by what search found for the same pawn structure and side to move | vs v0.8: +19.2 +/- 8.6 Elo, 2534 games |
-| next | SEE pruning at low depth: quiet moves and losing captures that lose material are skipped | vs v0.9: +52.4 +/- 14.5 Elo, 936 games |
+| v0.10 | SEE pruning at low depth: quiet moves and losing captures that lose material are skipped | vs v0.9: +52.4 +/- 14.5 Elo, 936 games |
 | (rejected) | Texel weights tuned on Stockfish games from unbalanced (UHO) openings | vs v0.2: -157 +/- 36 Elo |
 | (rejected) | continuation history (1 and 2 plies back) in move ordering and LMR | vs v0.5: -2.6 +/- 7.5 Elo, 3400 games, stopped undecided (not worth the code) |
 | (rejected) | singular extensions | vs v0.7: -1.5 +/- 8.3 Elo, 2600 games, stopped undecided |
