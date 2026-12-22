@@ -49,6 +49,10 @@ impl Tt {
     fn store(&mut self, key: u64, mv: Move, score: i32, depth: i32, flag: u8) {
         let i = self.index(key);
         let e = &mut self.entries[i];
+        // a quiescence result (depth 0) never replaces a real search of the same position
+        if depth == 0 && e.key == key && e.depth > 0 {
+            return;
+        }
         // keep the old move if we have none for the same position
         let mv = if mv == Move::NONE && e.key == key { e.mv } else { mv };
         *e = Entry { key, mv, score: score as i16, depth: depth.clamp(-1, 127) as i8, flag };
@@ -576,18 +580,29 @@ impl Searcher {
         }
         self.nodes += 1;
         self.sel_depth = self.sel_depth.max(ply);
+        // any stored result is at least as deep as this one
+        let mut tt_move = Move::NONE;
+        if let Some(e) = self.tt.probe(b.hash) {
+            tt_move = e.mv;
+            let s = score_from_tt(e.score as i32, ply);
+            if beta - alpha == 1 && (e.flag == EXACT || (e.flag == LOWER && s >= beta) || (e.flag == UPPER && s <= alpha)) {
+                return s;
+            }
+        }
         let stand = self.corrected_eval(b);
         if ply >= MAX_PLY - 1 || stand >= beta {
             return stand;
         }
+        let orig_alpha = alpha;
         if stand > alpha {
             alpha = stand;
         }
         let mut list = MoveList::new();
         b.generate(&mut list, true);
         let mut scores = [0i32; 256];
-        self.score_moves(b, &list, &mut scores, Move::NONE, ply);
+        self.score_moves(b, &list, &mut scores, tt_move, ply);
         let mut best = stand;
+        let mut best_move = Move::NONE;
         for i in 0..list.len {
             let m = Self::pick(&mut list, &mut scores, i);
             // delta pruning: even winning the piece cannot raise alpha
@@ -611,6 +626,7 @@ impl Searcher {
             }
             if score > best {
                 best = score;
+                best_move = m;
                 if score > alpha {
                     alpha = score;
                     if score >= beta {
@@ -619,6 +635,8 @@ impl Searcher {
                 }
             }
         }
+        let flag = if best >= beta { LOWER } else if best > orig_alpha { EXACT } else { UPPER };
+        self.tt.store(b.hash, best_move, score_to_tt(best, ply), 0, flag);
         best
     }
 }
