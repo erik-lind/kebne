@@ -1,0 +1,37 @@
+# On each push and pull request: the unit tests, a build without warnings, a crash test of the engine, and the same search tree on every machine.
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The Mac runners can queue for a long time, so a pull request does not wait for one: that runs on main
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustc --version
+      - run: cargo test --release --locked
+      - run: cargo build --release --locked
+        env:
+          RUSTFLAGS: -D warnings
+      - run: ./smoke.sh target/release/kebne
+      - name: the same number of nodes everywhere
+        run: |
+          got=$(target/release/kebne bench 10 2>&1 | sed -n 's/^bench depth 10: \([0-9]*\) nodes.*/\1/p')
+          want=$(cat tests/bench10.txt)
+          echo "nodes: $got, expected: $want"
+          test "$got" = "$want"
