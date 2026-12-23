@@ -21,6 +21,8 @@ How it was made, with references to the research it builds on:
     cargo build --release
     ./target/release/kebne            # speaks UCI on stdin/stdout
 
+Each change is built and tested on Linux and Windows. It should build on a Mac too, but that has not been tested.
+
 Use it from any UCI GUI (Cute Chess, Arena, En Croissant, ...) or a match
 runner such as fastchess.
 
