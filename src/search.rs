@@ -491,7 +491,7 @@ impl Searcher {
             if legal == 1 {
                 score = -self.negamax(b, new_depth, -beta, -alpha, ply + 1, true);
             } else {
-                let mut r = 0;
+                let mut r = if depth > 5 { 1 } else { 0 };
                 if depth >= 3 && quiet && !in_check && !gives_check && legal > 2 {
                     r = self.lmr[(depth as usize).min(63)][legal.min(63)];
                     if pv_node {
