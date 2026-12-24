@@ -69,6 +69,11 @@ impl Tt {
 fn score_to_tt(s: i32, ply: usize) -> i32 {
     if s > MATE_BOUND { s + ply as i32 } else if s < -MATE_BOUND { s - ply as i32 } else { s }
 }
+/// A stored search result says more than the static eval, where its bound allows: then use the result.
+#[inline(always)]
+fn sharpen(eval: i32, s: i32, flag: u8) -> i32 {
+    if s.abs() < MATE_BOUND && (flag == EXACT || (flag == LOWER && s > eval) || (flag == UPPER && s < eval)) { s } else { eval }
+}
 fn score_from_tt(s: i32, ply: usize) -> i32 {
     if s > MATE_BOUND { s - ply as i32 } else if s < -MATE_BOUND { s + ply as i32 } else { s }
 }
@@ -590,7 +595,8 @@ impl Searcher {
         self.sel_depth = self.sel_depth.max(ply);
         // any stored result is at least as deep as this one
         let (mut tt_move, mut raw) = (Move::NONE, NO_EVAL);
-        if let Some(e) = self.tt.probe(b.hash) {
+        let hit = self.tt.probe(b.hash);
+        if let Some(e) = hit {
             tt_move = e.mv;
             raw = e.eval as i32;
             let s = score_from_tt(e.score as i32, ply);
@@ -601,7 +607,10 @@ impl Searcher {
         if raw == NO_EVAL {
             raw = evaluate(b);
         }
-        let stand = self.corrected(b, raw);
+        let mut stand = self.corrected(b, raw);
+        if let Some(e) = hit {
+            stand = sharpen(stand, score_from_tt(e.score as i32, ply), e.flag);
+        }
         if ply >= MAX_PLY - 1 || stand >= beta {
             return stand;
         }
