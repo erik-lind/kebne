@@ -97,19 +97,26 @@ pub struct Limits {
 
 const PIECE_VALUE: [i32; 6] = [100, 320, 330, 500, 950, 0];
 
-// Correction history: per side to move and pawn structure, a running average of how far the
+// Correction history: per side to move and pawn structure (and each side's pieces), a running average of how far the
 // search result was from the static eval; added to the static eval before pruning decisions.
 const CORR_SIZE: usize = 16384;
 const CORR_GRAIN: i32 = 256; // entries are in 1/256 centipawn
 const CORR_MAX: i32 = 64 * CORR_GRAIN;
+const PIECES_DIV: i32 = 2;
 
-/// An index for the pawn structure (both colours' pawns), mixed from the two bitboards.
-fn pawn_index(b: &Board) -> usize {
-    let wp = b.pieces[PAWN] & b.colors[0];
-    let bp = b.pieces[PAWN] & b.colors[1];
-    let mut h = wp.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ bp.wrapping_mul(0xC2B2_AE3D_27D4_EB4F).rotate_left(31);
-    h ^= h >> 29;
-    (h.wrapping_mul(0xBF58_476D_1CE4_E5B9) >> 50) as usize // top 14 bits: 0..CORR_SIZE
+/// Three indexes into the correction history: both colours' pawns, White's pieces, Black's pieces.
+fn corr_index(b: &Board) -> [usize; 3] {
+    let mix = |types: std::ops::Range<usize>, colors: std::ops::Range<usize>| {
+        let mut h = 0u64;
+        for c in colors {
+            for t in types.clone() {
+                h = (h ^ (b.pieces[t] & b.colors[c])).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                h ^= h >> 29;
+            }
+        }
+        (h.wrapping_mul(0xBF58_476D_1CE4_E5B9) >> 50) as usize // top 14 bits: 0..CORR_SIZE
+    };
+    [mix(PAWN..PAWN + 1, 0..2), mix(PAWN + 1..6, 0..1), mix(PAWN + 1..6, 1..2)]
 }
 
 pub struct Searcher {
@@ -124,7 +131,7 @@ pub struct Searcher {
     node_limit: u64,
     killers: [[Move; 2]; MAX_PLY],
     history: Box<[[i32; 64]; 12]>,
-    corr: Box<[[i32; CORR_SIZE]; 2]>,
+    corr: Box<[[[i32; CORR_SIZE]; 3]; 2]>,
     /// Static eval at each ply of the current line (-INF when in check).
     evals: [i32; MAX_PLY],
     pv: Box<[[Move; MAX_PLY]; MAX_PLY]>,
@@ -154,7 +161,7 @@ impl Searcher {
             node_limit: u64::MAX,
             killers: [[Move::NONE; 2]; MAX_PLY],
             history: Box::new([[0; 64]; 12]),
-            corr: Box::new([[0; CORR_SIZE]; 2]),
+            corr: Box::new([[[0; CORR_SIZE]; 3]; 2]),
             evals: [-INF; MAX_PLY],
             pv: Box::new([[Move::NONE; MAX_PLY]; MAX_PLY]),
             pv_len: [0; MAX_PLY],
@@ -167,7 +174,7 @@ impl Searcher {
     pub fn new_game(&mut self) {
         self.tt.clear();
         *self.history = [[0; 64]; 12];
-        *self.corr = [[0; CORR_SIZE]; 2];
+        *self.corr = [[[0; CORR_SIZE]; 3]; 2];
         self.killers = [[Move::NONE; 2]; MAX_PLY];
     }
 
@@ -366,16 +373,18 @@ impl Searcher {
 
     /// A raw static eval with the correction history applied (kept out of the mate range).
     fn corrected(&self, b: &Board, raw: i32) -> i32 {
-        let c = self.corr[b.side][pawn_index(b)] / CORR_GRAIN;
-        (raw + c).clamp(-MATE_BOUND + 1, MATE_BOUND - 1)
+        let (t, i) = (&self.corr[b.side], corr_index(b));
+        let c = t[0][i[0]] + (t[1][i[1]] + t[2][i[2]]) / PIECES_DIV;
+        (raw + c / CORR_GRAIN).clamp(-MATE_BOUND + 1, MATE_BOUND - 1)
     }
 
-    /// Move the correction for this pawn structure towards `diff` (search result minus the
+    /// Move the corrections for these pawns and pieces towards `diff` (search result minus the
     /// corrected static eval), with more weight for deeper searches.
     fn update_corr(&mut self, b: &Board, depth: i32, diff: i32) {
-        let e = &mut self.corr[b.side][pawn_index(b)];
         let w = (depth + 1).min(16);
-        *e = ((*e * (256 - w) + diff * CORR_GRAIN * w) / 256).clamp(-CORR_MAX, CORR_MAX);
+        for (table, i) in self.corr[b.side].iter_mut().zip(corr_index(b)) {
+            table[i] = ((table[i] * (256 - w) + diff * CORR_GRAIN * w) / 256).clamp(-CORR_MAX, CORR_MAX);
+        }
     }
 
     fn negamax(&mut self, b: &mut Board, mut depth: i32, mut alpha: i32, mut beta: i32, ply: usize, do_null: bool) -> i32 {
