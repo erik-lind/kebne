@@ -90,7 +90,7 @@ SPRT = fastchess, 8+0.08 s, 8moves_v3 openings, normalized bounds [0, 5].
 | (rejected) | Texel weights tuned on Stockfish games from unbalanced (UHO) openings | vs v0.2: -157 +/- 36 Elo |
 | (rejected) | continuation history (1 and 2 plies back) in move ordering and LMR | vs v0.5: -2.6 +/- 7.5 Elo, 3400 games, stopped undecided (not worth the code) |
 | (rejected) | singular extensions | vs v0.7: -1.5 +/- 8.3 Elo, 2600 games, stopped undecided |
-| (rejected) | the same in the main search (for reverse futility, null move and futility pruning) | vs v0.11: -117 +/- 56 Elo, 86 games |
+| (rejected) | stored scores as in v0.12, but in the main search (for reverse futility, null move and futility pruning) | vs v0.11: -117 +/- 56 Elo, 86 games |
 | (rejected) | network of the v0.8 data with 128 hidden units | vs v0.7: -1.0 +/- 5.4 Elo, 8000 games, undecided |
 | (rejected) | network kebne-4: 256 hidden units, 62.7M positions of v0.8 self-play | vs v0.8: -4.1 +/- 5.9 Elo, 6468 games, H0 |
 
