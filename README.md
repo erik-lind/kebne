@@ -87,6 +87,7 @@ SPRT = fastchess, 8+0.08 s, 8moves_v3 openings, normalized bounds [0, 5].
 | v0.10 | SEE pruning at low depth: quiet moves and losing captures that lose material are skipped | vs v0.9: +52.4 +/- 14.5 Elo, 936 games |
 | v0.11 | hash table in the quiescence search too; static evaluations kept in it | vs v0.10: +19.6 +/- 8.5 Elo, 2364 games |
 | v0.12 | quiescence search: a stored score, where its bound allows, instead of the static evaluation | vs v0.11: +9.1 +/- 5.5 Elo, 5614 games |
+| v0.13 | correction history also for each side's pieces, at half weight | vs v0.12: +6.9 +/- 4.6 Elo, 7874 games |
 | (rejected) | Texel weights tuned on Stockfish games from unbalanced (UHO) openings | vs v0.2: -157 +/- 36 Elo |
 | (rejected) | continuation history (1 and 2 plies back) in move ordering and LMR | vs v0.5: -2.6 +/- 7.5 Elo, 3400 games, stopped undecided (not worth the code) |
 | (rejected) | singular extensions | vs v0.7: -1.5 +/- 8.3 Elo, 2600 games, stopped undecided |
