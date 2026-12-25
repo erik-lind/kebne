@@ -549,7 +549,7 @@ impl Searcher {
                                 self.killers[ply][1] = self.killers[ply][0];
                                 self.killers[ply][0] = m;
                             }
-                            let bonus = (depth * depth).min(1200);
+                            let bonus = (16 * depth * depth + 128 * depth).min(2000);
                             self.update_history(piece, m.to(), bonus);
                             for &q in &quiets[..n_quiets] {
                                 let qp = b.mailbox[q.from()] as usize;
