@@ -104,6 +104,37 @@ const CORR_GRAIN: i32 = 256; // entries are in 1/256 centipawn
 const CORR_MAX: i32 = 64 * CORR_GRAIN;
 const PIECES_DIV: i32 = 2;
 
+// Two history tables, and a quiet move's history is the mean of both. Table 1: piece x to, four times over: is the
+// square it leaves, or goes to, attacked by an enemy pawn? Table 2: piece x to for each pawn structure (512 keys).
+const HIST_PAWN: usize = 4 * 768; // where table 2 begins
+const HIST_SIZE: usize = HIST_PAWN + 512 * 768;
+
+/// What a node's history looks at besides the move: the squares enemy pawns attack, and the key of the pawns.
+#[derive(Clone, Copy)]
+struct HistCx {
+    attacked: u64,
+    pawns: usize,
+}
+
+impl HistCx {
+    fn new(b: &Board) -> HistCx {
+        let (them, pawns) = (b.side ^ 1, b.pieces[PAWN]);
+        let (w, k) = ((pawns & b.colors[0]).wrapping_mul(0x9E37_79B9_7F4A_7C15), (pawns & b.colors[1]).wrapping_mul(0xBF58_476D_1CE4_E5B9));
+        HistCx {
+            attacked: crate::eval::pawn_attacks(them, pawns & b.colors[them]),
+            pawns: ((w ^ k).wrapping_mul(0x94D0_49BB_1331_11EB) >> 55) as usize, // top 9 bits: 0..512
+        }
+    }
+
+    /// The move's place in each table.
+    #[inline]
+    fn slots(self, b: &Board, m: Move) -> [usize; 2] {
+        let piece_to = b.mailbox[m.from()] as usize * 64 + m.to();
+        let near = (self.attacked >> m.from() & 1) as usize + 2 * (self.attacked >> m.to() & 1) as usize;
+        [near * 768 + piece_to, HIST_PAWN + self.pawns * 768 + piece_to]
+    }
+}
+
 /// Three indexes into the correction history: both colours' pawns, White's pieces, Black's pieces.
 fn corr_index(b: &Board) -> [usize; 3] {
     let mix = |types: std::ops::Range<usize>, colors: std::ops::Range<usize>| {
@@ -130,7 +161,7 @@ pub struct Searcher {
     hard: Duration,
     node_limit: u64,
     killers: [[Move; 2]; MAX_PLY],
-    history: Box<[[i32; 64]; 12]>,
+    history: Vec<i16>,
     corr: Box<[[[i32; CORR_SIZE]; 3]; 2]>,
     /// Static eval at each ply of the current line (-INF when in check).
     evals: [i32; MAX_PLY],
@@ -160,7 +191,7 @@ impl Searcher {
             hard: Duration::MAX,
             node_limit: u64::MAX,
             killers: [[Move::NONE; 2]; MAX_PLY],
-            history: Box::new([[0; 64]; 12]),
+            history: vec![0; HIST_SIZE],
             corr: Box::new([[[0; CORR_SIZE]; 3]; 2]),
             evals: [-INF; MAX_PLY],
             pv: Box::new([[Move::NONE; MAX_PLY]; MAX_PLY]),
@@ -173,7 +204,7 @@ impl Searcher {
 
     pub fn new_game(&mut self) {
         self.tt.clear();
-        *self.history = [[0; 64]; 12];
+        self.history.fill(0);
         *self.corr = [[[0; CORR_SIZE]; 3]; 2];
         self.killers = [[Move::NONE; 2]; MAX_PLY];
     }
@@ -232,10 +263,8 @@ impl Searcher {
         for k in self.killers.iter_mut() {
             *k = [Move::NONE; 2];
         }
-        for row in self.history.iter_mut() {
-            for h in row.iter_mut() {
-                *h /= 2;
-            }
+        for h in self.history.iter_mut() {
+            *h /= 2;
         }
         let legal = b.legal_moves();
         let mut best = legal.first().copied().unwrap_or(Move::NONE);
@@ -330,6 +359,7 @@ impl Searcher {
     }
 
     fn score_moves(&self, b: &Board, list: &MoveList, scores: &mut [i32; 256], tt_move: Move, ply: usize) {
+        let cx = HistCx::new(b);
         for i in 0..list.len {
             let m = list.moves[i];
             scores[i] = if m == tt_move {
@@ -348,7 +378,7 @@ impl Searcher {
             } else if m == self.killers[ply][1] {
                 89_000
             } else {
-                self.history[b.mailbox[m.from()] as usize][m.to()]
+                self.hist(cx.slots(b, m))
             };
         }
     }
@@ -366,9 +396,16 @@ impl Searcher {
         list.moves[i]
     }
 
-    fn update_history(&mut self, piece: usize, to: usize, bonus: i32) {
-        let h = &mut self.history[piece][to];
-        *h += bonus - *h * bonus.abs() / 16_384;
+    #[inline]
+    fn hist(&self, [a, b]: [usize; 2]) -> i32 {
+        (self.history[a] as i32 + self.history[b] as i32) / 2
+    }
+
+    fn update_history(&mut self, slots: [usize; 2], bonus: i32) {
+        for i in slots {
+            let h = &mut self.history[i];
+            *h += (bonus - *h as i32 * bonus.abs() / 16_384) as i16; // stays within +-16384
+        }
     }
 
     /// A raw static eval with the correction history applied (kept out of the mate range).
@@ -466,6 +503,7 @@ impl Searcher {
         b.generate(&mut list, false);
         let mut scores = [0i32; 256];
         self.score_moves(b, &list, &mut scores, tt_move, ply);
+        let cx = HistCx::new(b);
 
         let orig_alpha = alpha;
         let mut best = -INF;
@@ -494,7 +532,7 @@ impl Searcher {
                     continue;
                 }
             }
-            let piece = b.mailbox[m.from()] as usize;
+            let slots = cx.slots(b, m);
             if !b.make(m) {
                 continue;
             }
@@ -517,7 +555,7 @@ impl Searcher {
                     if m == self.killers[ply][0] || m == self.killers[ply][1] {
                         r -= 1;
                     }
-                    r -= self.history[piece][m.to()] / 8_000;
+                    r -= self.hist(slots) / 8_000;
                     r = r.clamp(0, new_depth - 1);
                 }
                 score = -self.negamax(b, new_depth - r, -alpha - 1, -alpha, ply + 1, true);
@@ -550,10 +588,9 @@ impl Searcher {
                                 self.killers[ply][0] = m;
                             }
                             let bonus = (16 * depth * depth + 128 * depth).min(2000);
-                            self.update_history(piece, m.to(), bonus);
+                            self.update_history(slots, bonus);
                             for &q in &quiets[..n_quiets] {
-                                let qp = b.mailbox[q.from()] as usize;
-                                self.update_history(qp, q.to(), -bonus);
+                                self.update_history(cx.slots(b, q), -bonus);
                             }
                         }
                         break;

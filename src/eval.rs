@@ -152,7 +152,7 @@ fn masks() -> &'static Masks {
 }
 
 #[inline]
-fn pawn_attacks(color: usize, pawns: u64) -> u64 {
+pub(crate) fn pawn_attacks(color: usize, pawns: u64) -> u64 {
     if color == WHITE {
         ((pawns << 7) & !FILE_H) | ((pawns << 9) & !FILE_A)
     } else {
