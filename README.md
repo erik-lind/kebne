@@ -96,6 +96,7 @@ SPRT = fastchess, 8+0.08 s, 8moves_v3 openings, normalized bounds [0, 5].
 | (rejected) | stored scores as in v0.12, but in the main search (for reverse futility, null move and futility pruning) | vs v0.11: -117 +/- 56 Elo, 86 games |
 | (rejected) | network of the v0.8 data with 128 hidden units | vs v0.7: -1.0 +/- 5.4 Elo, 8000 games, undecided |
 | (rejected) | network kebne-4: 256 hidden units, 62.7M positions of v0.8 self-play | vs v0.8: -4.1 +/- 5.9 Elo, 6468 games, H0 |
+| (rejected) | capture history in the ordering of captures | vs v0.15: -12.9 +/- 8.4 Elo, 2186 games, H0 (400 faster games had said +19 +/- 21) |
 
 Stockfish's `UCI_Elo` is calibrated at longer time controls, so the v0.1 number
 is only a rough guide.
