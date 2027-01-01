@@ -48,7 +48,7 @@ Command-line extras:
                    pruning, futility pruning, late-move reductions and pruning, IIR, killers, history,
                    correction history (pawn structure x side to move)
 - `src/main.rs`    UCI loop
-- `src/nnue.rs`    neural-network evaluation (NNUE): 768 -> 256 x 2 -> 1, int16,
+- `src/nnue.rs`    neural-network evaluation (NNUE): 768 -> 256 x 2 -> 1 of 8, by piece count, int16,
                    incrementally updated in make/unmake. The net in `nets/default.bin`
                    is embedded at build time; the hand-written evaluation remains as
                    a fallback.
@@ -91,6 +91,7 @@ SPRT = fastchess, 8+0.08 s, 8moves_v3 openings, normalized bounds [0, 5].
 | v0.13 | correction history also for each side's pieces, at half weight | vs v0.12: +6.9 +/- 4.6 Elo, 7874 games |
 | v0.14 | larger history bonus for the quiet move that cuts off: 16 d² + 128 d, at most 2000 (was d², at most 1200) | vs v0.13: +13.7 +/- 6.9 Elo, 3394 games |
 | v0.15 | a quiet move's history also knows whether enemy pawns attack its squares, and is kept for each pawn structure too (the mean of two tables) | vs v0.14: +9.4 +/- 5.6 Elo, 5432 games |
+| v0.16 | network kebne-5: eight output layers instead of one, chosen by the number of pieces on the board; the data and size of kebne-3 | vs v0.15: +14.0 +/- 7.3 Elo, 3672 games |
 | (rejected) | Texel weights tuned on Stockfish games from unbalanced (UHO) openings | vs v0.2: -157 +/- 36 Elo |
 | (rejected) | continuation history (1 and 2 plies back) in move ordering and LMR | vs v0.5: -2.6 +/- 7.5 Elo, 3400 games, stopped undecided (not worth the code) |
 | (rejected) | singular extensions | vs v0.7: -1.5 +/- 8.3 Elo, 2600 games, stopped undecided |
