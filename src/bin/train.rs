@@ -1,6 +1,6 @@
 //! Trainer for Kebne's neural evaluation (NNUE-style, float, CPU).
 //!
-//! Usage: train DATA.txt OUT.bin [HIDDEN] [EPOCHS] [THREADS]
+//! Usage: train DATA.txt OUT.bin [HIDDEN] [EPOCHS] [THREADS] [BUCKETS]
 //!        train --check            (finite-difference gradient test on a tiny net)
 //!
 //! DATA lines come from `datagen`: `FEN | score_white_cp | result_white`.
@@ -9,8 +9,8 @@
 //! [0, 1], both halves concatenated (side to move first) -> 1 output in units of
 //! 400 cp, i.e. eval_cp = 400 * out. Loss: (sigmoid(out) - target)^2 with
 //! target = LAMBDA * sigmoid(score / 400) + (1 - LAMBDA) * result, both from the side
-//! to move's view. OUT.bin: f32 little-endian W1 (768 x H), b1 (H), W2 (2H), b2 (1),
-//! preceded by a u32 H.
+//! to move's view. With BUCKETS > 1 there is one output layer per range of piece counts.
+//! OUT.bin: see nnue.rs.
 
 use std::fs;
 use std::io::Write;
@@ -95,12 +95,12 @@ struct Net {
     h: usize,
     w1: Vec<f32>, // INPUTS x h, row-major by feature
     b1: Vec<f32>,
-    w2: Vec<f32>, // 2h
-    b2: f32,
+    w2: Vec<f32>, // buckets x 2h
+    b2: Vec<f32>,
 }
 
 impl Net {
-    fn new(h: usize, seed: u64) -> Net {
+    fn new(h: usize, nb: usize, seed: u64) -> Net {
         let mut s = seed | 1;
         let mut rnd = move || {
             s ^= s << 13;
@@ -109,12 +109,13 @@ impl Net {
             (s >> 11) as f32 / (1u64 << 53) as f32 * 2.0 - 1.0
         };
         let w1 = (0..INPUTS * h).map(|_| rnd() * 0.1).collect();
-        let w2 = (0..2 * h).map(|_| rnd() * (1.0 / (2.0 * h as f32).sqrt())).collect();
-        Net { h, w1, b1: vec![0.0; h], w2, b2: 0.0 }
+        let one: Vec<f32> = (0..2 * h).map(|_| rnd() * (1.0 / (2.0 * h as f32).sqrt())).collect();
+        let w2 = one.repeat(nb); // all buckets start alike
+        Net { h, w1, b1: vec![0.0; h], w2, b2: vec![0.0; nb] }
     }
 
     fn zeros_like(&self) -> Net {
-        Net { h: self.h, w1: vec![0.0; self.w1.len()], b1: vec![0.0; self.h], w2: vec![0.0; 2 * self.h], b2: 0.0 }
+        Net { h: self.h, w1: vec![0.0; self.w1.len()], b1: vec![0.0; self.h], w2: vec![0.0; self.w2.len()], b2: vec![0.0; self.b2.len()] }
     }
 
     /// Accumulators for both perspectives (side to move first).
@@ -136,10 +137,11 @@ impl Net {
     fn forward(&self, p: &Pos, acc: &mut [Vec<f32>; 2]) -> f32 {
         self.accumulate(p, acc);
         let h = self.h;
-        let mut out = self.b2;
+        let k = kebne::nnue::bucket(p.n as usize, self.b2.len());
+        let (mut out, w2) = (self.b2[k], &self.w2[k * 2 * h..]);
         for side in 0..2 {
             for i in 0..h {
-                out += self.w2[side * h + i] * acc[side][i].clamp(0.0, 1.0);
+                out += w2[side * h + i] * acc[side][i].clamp(0.0, 1.0);
             }
         }
         out
@@ -151,15 +153,16 @@ impl Net {
         let s = sigmoid(out);
         let d = 2.0 * (s - p.target) * s * (1.0 - s); // dLoss/dout
         let h = self.h;
-        g.b2 += d;
+        let k = kebne::nnue::bucket(p.n as usize, self.b2.len());
+        g.b2[k] += d;
         for side in 0..2 {
             let view_black = (p.stm as usize ^ side) == 1;
             let mut dh = vec![0.0f32; h];
             for i in 0..h {
                 let a = acc[side][i];
-                g.w2[side * h + i] += d * a.clamp(0.0, 1.0);
+                g.w2[(2 * k + side) * h + i] += d * a.clamp(0.0, 1.0);
                 if a > 0.0 && a < 1.0 {
-                    dh[i] = d * self.w2[side * h + i];
+                    dh[i] = d * self.w2[(2 * k + side) * h + i];
                 }
             }
             for i in 0..h {
@@ -180,14 +183,14 @@ impl Net {
         let mut v: Vec<&mut f32> = self.w1.iter_mut().collect();
         v.extend(self.b1.iter_mut());
         v.extend(self.w2.iter_mut());
-        v.push(&mut self.b2);
+        v.extend(self.b2.iter_mut());
         v
     }
 
     fn save(&self, path: &str) {
         let mut buf = Vec::new();
-        buf.extend_from_slice(&(self.h as u32).to_le_bytes());
-        for x in self.w1.iter().chain(&self.b1).chain(&self.w2).chain(std::iter::once(&self.b2)) {
+        buf.extend_from_slice(&((self.h + if self.b2.len() > 1 { self.b2.len() << 16 } else { 0 }) as u32).to_le_bytes());
+        for x in self.w1.iter().chain(&self.b1).chain(&self.w2).chain(&self.b2) {
             buf.extend_from_slice(&x.to_le_bytes());
         }
         fs::File::create(path).unwrap().write_all(&buf).unwrap();
@@ -223,7 +226,7 @@ fn grad_check() {
         "8/5k2/8/3K4/8/8/4P3/8 b - - 0 1 | 250 | 1.0",
     ];
     let data: Vec<Pos> = lines.iter().map(|l| parse_line(l).unwrap()).collect();
-    let mut net = Net::new(4, 7);
+    let mut net = Net::new(4, 8, 7);
     // push accumulators into the linear part of the clipped ReLU for a fair test
     for b in net.b1.iter_mut() {
         *b = 0.5;
@@ -243,8 +246,8 @@ fn grad_check() {
             .sum()
     };
     let eps = 1e-3f32;
-    let n_params = net.w1.len() + net.b1.len() + net.w2.len() + 1;
-    let gvec: Vec<f32> = g.w1.iter().chain(&g.b1).chain(&g.w2).chain(std::iter::once(&g.b2)).copied().collect();
+    let n_params = net.w1.len() + net.b1.len() + net.w2.len() + net.b2.len();
+    let gvec: Vec<f32> = g.w1.iter().chain(&g.b1).chain(&g.w2).chain(&g.b2).copied().collect();
     let (mut worst, mut checked) = (0.0f64, 0);
     for k in 0..n_params {
         if gvec[k] == 0.0 && k < net.w1.len() {
@@ -285,6 +288,9 @@ fn main() {
     let epochs: usize = a.get(4).map_or(20, |s| s.parse().unwrap());
     let threads: usize = a.get(5).map_or(7, |s| s.parse().unwrap());
 
+    let nb: usize = a.get(6).map_or(1, |s| s.parse().unwrap());
+    assert!((1..=32).contains(&nb), "BUCKETS 1..32");
+
     let t0 = Instant::now();
     // stream the file: holding all the text and the parsed positions at once would
     // need ~2x the memory for tens of millions of positions
@@ -295,7 +301,7 @@ fn main() {
     let val = data.split_off(data.len() - n_val);
     eprintln!("{} train + {} validation positions, loaded in {:.1}s", data.len(), val.len(), t0.elapsed().as_secs_f64());
 
-    let mut net = Net::new(hidden, 0x5EED);
+    let mut net = Net::new(hidden, nb, 0x5EED);
     let mut m = net.zeros_like();
     let mut v = net.zeros_like();
     let (b1, b2, eps) = (0.9f32, 0.999f32, 1e-8f32);
@@ -337,7 +343,7 @@ fn main() {
                 let mut l = 0.0;
                 for h in hs {
                     let (g, li) = h.join().unwrap();
-                    for (t, x) in total.params_mut().into_iter().zip(g.w1.iter().chain(&g.b1).chain(&g.w2).chain(std::iter::once(&g.b2))) {
+                    for (t, x) in total.params_mut().into_iter().zip(g.w1.iter().chain(&g.b1).chain(&g.w2).chain(&g.b2)) {
                         *t += x;
                     }
                     l += li;
@@ -348,7 +354,7 @@ fn main() {
             step += 1;
             let scale = 1.0 / batch.len() as f32;
             let (bc1, bc2) = (1.0 - b1.powi(step), 1.0 - b2.powi(step));
-            let gs: Vec<f32> = g.w1.iter().chain(&g.b1).chain(&g.w2).chain(std::iter::once(&g.b2)).map(|x| x * scale).collect();
+            let gs: Vec<f32> = g.w1.iter().chain(&g.b1).chain(&g.w2).chain(&g.b2).map(|x| x * scale).collect();
             let n_w1b1 = net.w1.len() + net.b1.len();
             for (k, ((p, mk), vk)) in net.params_mut().into_iter().zip(m.params_mut()).zip(v.params_mut()).enumerate() {
                 let gk = gs[k];

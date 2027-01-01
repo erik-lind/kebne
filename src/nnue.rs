@@ -1,6 +1,7 @@
 //! Neural evaluation (NNUE-style), inference side. Trained by src/bin/train.rs.
 //!
-//! The float net file (u32 H, then f32 W1[768*H], b1[H], W2[2H], b2) is quantised on
+//! The float net file (u32 H + B<<16, then f32 W1[768*H], b1[H], W2[B*2H], b2[B]; B = 0 means 1)
+//! holds B output layers, chosen by the number of pieces on the board. It is quantised on
 //! load: hidden layer x QA (activations clipped to [0, QA]), output layer x QB.
 //! The accumulators are kept incrementally in Board (see Board::nn_update).
 //!
@@ -19,8 +20,8 @@ pub struct Net {
     pub(crate) h: usize,
     pub(crate) w1: Vec<i16>, // 768 x h
     b1: Vec<i16>,
-    w2: Vec<i16>, // 2h: side to move, then other side
-    b2: i32,      // scaled by QA * QB
+    w2: Vec<i16>, // per output bucket 2h: side to move, then other side
+    b2: Vec<i32>, // per output bucket, scaled by QA * QB
 }
 
 /// The net in use; null = hand-written evaluation. Nets are leaked when replaced, so a
@@ -79,14 +80,21 @@ pub fn load(path: &str) -> Result<(), String> {
     select(path).map(|_| ())
 }
 
+/// Output bucket for a number of pieces (2..=32): equal steps, the full board in the last.
+#[inline]
+pub fn bucket(pieces: usize, n: usize) -> usize {
+    (pieces.clamp(1, 32) - 1) * n / 32
+}
+
 impl Net {
     pub fn from_bytes(bytes: &[u8]) -> Result<Net, String> {
         if bytes.len() < 4 {
             return Err("net file too short".into());
         }
-        let h = u32::from_le_bytes(bytes[0..4].try_into().unwrap()) as usize;
-        let n = 768 * h + h + 2 * h + 1;
-        if h == 0 || h > MAX_H || bytes.len() != 4 + 4 * n {
+        let head = u32::from_le_bytes(bytes[0..4].try_into().unwrap()) as usize;
+        let (h, nb) = (head & 0xFFFF, (head >> 16).max(1));
+        let n = 768 * h + h + nb * (2 * h + 1);
+        if h == 0 || h > MAX_H || nb > 32 || bytes.len() != 4 + 4 * n {
             return Err(format!("bad net file: H {h}, {} bytes", bytes.len()));
         }
         let f: Vec<f32> = bytes[4..].chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect();
@@ -99,13 +107,13 @@ impl Net {
         };
         let (w1f, rest) = f.split_at(768 * h);
         let (b1f, rest) = rest.split_at(h);
-        let (w2f, b2f) = rest.split_at(2 * h);
+        let (w2f, b2f) = rest.split_at(nb * 2 * h);
         Ok(Net {
             h,
             w1: w1f.iter().map(|&x| q(x, QA)).collect::<Result<_, _>>()?,
             b1: b1f.iter().map(|&x| q(x, QA)).collect::<Result<_, _>>()?,
             w2: w2f.iter().map(|&x| q(x, QB)).collect::<Result<_, _>>()?,
-            b2: (b2f[0] * (QA * QB) as f32).round() as i32,
+            b2: b2f.iter().map(|&x| (x * (QA * QB) as f32).round() as i32).collect(),
         })
     }
 
@@ -143,15 +151,16 @@ impl Net {
                 &fresh
             }
         };
-        self.output(acc, b.side)
+        let pieces = b.occ().count_ones() as usize;
+        self.output(acc, b.side, bucket(pieces, self.b2.len()))
     }
 
     #[inline]
-    fn output(&self, acc: &[i16], side: usize) -> i32 {
+    fn output(&self, acc: &[i16], side: usize, k: usize) -> i32 {
         let h = self.h;
         let (wv, bv) = acc.split_at(h);
         let (us, them) = if side == 0 { (wv, bv) } else { (bv, wv) };
-        let (w_us, w_them) = self.w2.split_at(h);
+        let (w_us, w_them) = self.w2[k * 2 * h..(k + 1) * 2 * h].split_at(h);
         // clamp in i16 and multiply i16 x i16 -> i32, a shape the compiler turns into
         // packed multiply-adds (pmaddwd); clamping in i32 first was 38 % of search time
         let dot = |a: &[i16], w: &[i16]| -> i32 {
@@ -159,6 +168,6 @@ impl Net {
         };
         let out = dot(us, w_us) + dot(them, w_them);
         // i64: (out + b2) * 400 would overflow i32 beyond ~160 pawns at QB 512
-        ((out + self.b2) as i64 * 400 / (QA * QB) as i64) as i32
+        ((out + self.b2[k]) as i64 * 400 / (QA * QB) as i64) as i32
     }
 }
